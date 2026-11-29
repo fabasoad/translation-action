@@ -42420,7 +42420,7 @@ var require_deeplClient = __commonJS({
       WritingTone2["PREFER_ENTHUSIASTIC"] = "prefer_enthusiastic";
       WritingTone2["PREFER_FRIENDLY"] = "prefer_friendly";
     })(WritingTone = exports2.WritingTone || (exports2.WritingTone = {}));
-    var DeepLClient = class {
+    var DeepLClient2 = class {
       /**
        * Construct a DeepLClient object wrapping the DeepL API using your authentication key.
        * This does not connect to the API, and returns immediately.
@@ -44171,7 +44171,7 @@ var require_deeplClient = __commonJS({
         await (0, utils_1.checkStatusCode)(statusCode, content);
       }
     };
-    exports2.DeepLClient = DeepLClient;
+    exports2.DeepLClient = DeepLClient2;
   }
 });
 
@@ -44889,14 +44889,14 @@ var require_google_translate_api_x = __commonJS({
   "node_modules/.pnpm/google-translate-api-x@10.7.3/node_modules/google-translate-api-x/index.cjs"(exports2, module2) {
     "use strict";
     var translate2 = require_translate();
-    var Translator2 = require_Translator();
+    var Translator = require_Translator();
     var singleTranslate = require_singleTranslate();
     var batchTranslate = require_batchTranslate();
     var { langs, isSupported, getCode } = require_languages();
     var speak = require_speak();
     module2.exports = translate2;
     module2.exports.translate = translate2;
-    module2.exports.Translator = Translator2;
+    module2.exports.Translator = Translator;
     module2.exports.singleTranslate = singleTranslate;
     module2.exports.batchTranslate = batchTranslate;
     module2.exports.languages = langs;
@@ -78680,7 +78680,7 @@ var DeeplProvider = class extends ProviderBase {
   translator;
   constructor(apiKey) {
     super();
-    this.translator = new import_deepl_node.Translator(apiKey);
+    this.translator = new import_deepl_node.DeepLClient(apiKey);
   }
   async translate(text, lang) {
     const l3 = lang.split("-");

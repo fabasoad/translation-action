@@ -1,9 +1,9 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import DeeplProvider from '../../providers/DeeplProvider';
-import { Translator } from 'deepl-node';
+import { DeepLClient } from 'deepl-node';
 
 vi.mock('deepl-node', () => ({
-  Translator: vi.fn(),
+  DeepLClient: vi.fn(),
 }))
 
 describe('DeeplProvider', () => {
@@ -13,7 +13,7 @@ describe('DeeplProvider', () => {
   beforeEach(() => {
     mockTranslateText = vi.fn();
     // biome-ignore lint/suspicious/noExplicitAny: Required for mocking
-    vi.mocked(Translator).mockImplementation(class { translateText = mockTranslateText; } as any);
+    vi.mocked(DeepLClient).mockImplementation(class { translateText = mockTranslateText; } as any);
     provider = new DeeplProvider('test-api-key');
   })
 
@@ -26,7 +26,7 @@ describe('DeeplProvider', () => {
     expect(mockTranslateText).toHaveBeenCalledWith('Hello', 'en', 'DE');
   })
 
-  it('constructs Translator with the provided api key', () => {
-    expect(Translator).toHaveBeenCalledWith('test-api-key');
+  it('constructs DeepLClient with the provided api key', () => {
+    expect(DeepLClient).toHaveBeenCalledWith('test-api-key');
   })
 })

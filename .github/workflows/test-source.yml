@@ -25,13 +25,16 @@ jobs:
       contents: read
     env:
       TEXT: "Love"
-      EXPECTED: "Любов"
+      EXPECTED: "爱"
     strategy:
+      fail-fast: false
       matrix:
         source: ["file", "text"]
     steps:
       - name: Checkout ${{ github.repository }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: "false"
       - name: Prepare source
         id: params
         run: |
@@ -46,10 +49,9 @@ jobs:
         uses: ./
         id: translate
         with:
-          provider: "deepl"
-          lang: "en-uk"
+          provider: "google"
+          lang: "en|zh-CN"
           source: "${{ steps.params.outputs.source }}"
-          api_key: "${{ secrets.DEEPL_API_KEY }}"
       - name: Validate translated text
         run: |
           echo "'${TEXT}' has been translated to '${{ steps.translate.outputs.text }}'"
