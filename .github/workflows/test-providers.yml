@@ -62,7 +62,7 @@ jobs:
           provider: ${{ matrix.provider }}
           lang: ${{ matrix.lang }}
           source: ${{ matrix.source }}
-          api_key: "${{ matrix.api_key == '' && '' || secrets[matrix.api_key] }}"
+          api_key: "${{ case(matrix.api_key == '', '', secrets[matrix.api_key]) }}"
       - name: Validate ${{ matrix.provider }} translation result
         run: |
           echo "'${{ matrix.source }}' has been translated to '${{ steps.result.outputs.text }}'"

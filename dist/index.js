@@ -23173,12 +23173,12 @@ var require_RestClient = __commonJS({
   }
 });
 
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/errors.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/errors.js
 var require_errors2 = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/errors.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/errors.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.ArgumentError = exports2.DocumentDeminificationError = exports2.DocumentMinificationError = exports2.DocumentNotReadyError = exports2.GlossaryNotFoundError = exports2.NotFoundError = exports2.DocumentTranslationError = exports2.ConnectionError = exports2.TooManyRequestsError = exports2.QuotaExceededError = exports2.AuthorizationError = exports2.DeepLError = void 0;
+    exports2.ArgumentError = exports2.DocumentNotReadyError = exports2.NotFoundError = exports2.TranslationMemoryJobError = exports2.DocumentTranslationError = exports2.ConnectionError = exports2.TooManyRequestsError = exports2.QuotaExceededError = exports2.AuthorizationError = exports2.DeepLError = void 0;
     var DeepLError = class extends Error {
       constructor(message, error3) {
         super(message);
@@ -23215,24 +23215,134 @@ var require_errors2 = __commonJS({
       }
     };
     exports2.DocumentTranslationError = DocumentTranslationError;
+    var TranslationMemoryJobError = class extends DeepLError {
+      constructor(message, jobId, job, error3) {
+        super(message, error3);
+        this.jobId = jobId;
+        this.job = job;
+        if (error3 instanceof DeepLError) {
+          this.httpStatusCode = error3.httpStatusCode;
+          this.shouldRetry = error3.shouldRetry;
+        }
+      }
+    };
+    exports2.TranslationMemoryJobError = TranslationMemoryJobError;
     var NotFoundError = class extends DeepLError {
     };
     exports2.NotFoundError = NotFoundError;
-    var GlossaryNotFoundError = class extends NotFoundError {
-    };
-    exports2.GlossaryNotFoundError = GlossaryNotFoundError;
     var DocumentNotReadyError = class extends DeepLError {
     };
     exports2.DocumentNotReadyError = DocumentNotReadyError;
-    var DocumentMinificationError = class extends DeepLError {
-    };
-    exports2.DocumentMinificationError = DocumentMinificationError;
-    var DocumentDeminificationError = class extends DeepLError {
-    };
-    exports2.DocumentDeminificationError = DocumentDeminificationError;
     var ArgumentError = class extends DeepLError {
     };
     exports2.ArgumentError = ArgumentError;
+  }
+});
+
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/glossaryEntries.js
+var require_glossaryEntries = __commonJS({
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/glossaryEntries.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
+    exports2.GlossaryEntries = void 0;
+    var errors_1 = require_errors2();
+    var GlossaryEntries = class _GlossaryEntries {
+      /**
+       * Construct a GlossaryEntries object containing the specified entries as an object or a
+       * tab-separated values (TSV) string. The entries and tsv options are mutually exclusive.
+       * @param options Controls how to create glossary entries. If options is unspecified, no
+       *     entries will be created.
+       * @param options.entries Object containing fields storing entries, for example:
+       *     `{'Hello': 'Hallo'}`.
+       * @param options.tsv String containing TSV to parse. Each line should contain a source and
+       *     target term separated by a tab. Empty lines are ignored.
+       * @return GlossaryEntries object containing parsed entries.
+       * @throws DeepLError If given entries contain invalid characters.
+       */
+      constructor(options) {
+        this.implEntries = {};
+        if (options?.entries !== void 0) {
+          if (options?.tsv !== void 0) {
+            throw new errors_1.DeepLError("options.entries and options.tsv are mutually exclusive");
+          }
+          Object.assign(this.implEntries, options.entries);
+        } else if (options?.tsv !== void 0) {
+          const tsv = options.tsv;
+          for (const entry of tsv.split(/\r\n|\n|\r/)) {
+            if (entry.length === 0) {
+              continue;
+            }
+            const [source, target, extra] = entry.split("	", 3);
+            if (target === void 0) {
+              throw new errors_1.DeepLError(`Missing tab character in entry '${entry}'`);
+            } else if (extra !== void 0) {
+              throw new errors_1.DeepLError(`Duplicate tab character in entry '${entry}'`);
+            }
+            this.add(source, target, false);
+          }
+        }
+      }
+      /**
+       * Add the specified source-target entry.
+       * @param source Source term of the glossary entry.
+       * @param target Target term of the glossary entry.
+       * @param overwrite If false, throw an error if the source entry already exists.
+       */
+      add(source, target, overwrite = false) {
+        if (!overwrite && source in this.implEntries) {
+          throw new errors_1.DeepLError(`Duplicate source term '${source}'`);
+        }
+        this.implEntries[source] = target;
+      }
+      /**
+       * Retrieve the contained entries.
+       */
+      entries() {
+        return this.implEntries;
+      }
+      /**
+       * Converts glossary entries to a tab-separated values (TSV) string. Each term is trimmed of
+       * leading and trailing whitespace, then validated; the trimmed term is what is written.
+       * @return string containing entries in TSV format.
+       * @throws {Error} If any glossary entries are invalid, for example empty after trimming.
+       */
+      toTsv() {
+        return Object.entries(this.implEntries).map(([source, target]) => {
+          const trimmedSource = source.trim();
+          const trimmedTarget = target.trim();
+          _GlossaryEntries.validateGlossaryTerm(trimmedSource);
+          _GlossaryEntries.validateGlossaryTerm(trimmedTarget);
+          return `${trimmedSource}	${trimmedTarget}`;
+        }).join("\n");
+      }
+      /**
+       * Checks if the given glossary term contains any disallowed characters.
+       * @param term Glossary term to check for validity.
+       * @throws {ArgumentError} If the term is empty or contains a disallowed character.
+       */
+      static validateGlossaryTerm(term) {
+        if (term.length === 0) {
+          throw new errors_1.ArgumentError(`'${term}' is not a valid term.`);
+        }
+        for (let idx = 0; idx < term.length; idx++) {
+          const charCode = term.charCodeAt(idx);
+          if (0 <= charCode && charCode <= 31 || // C0 control characters
+          128 <= charCode && charCode <= 159 || // C1 control characters
+          charCode === 8232 || charCode === 8233) {
+            throw new errors_1.ArgumentError(`Term '${term}' contains invalid character: '${term[idx]}' (${charCode})`);
+          }
+        }
+      }
+    };
+    exports2.GlossaryEntries = GlossaryEntries;
+  }
+});
+
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/types.js
+var require_types = __commonJS({
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/types.js"(exports2) {
+    "use strict";
+    Object.defineProperty(exports2, "__esModule", { value: true });
   }
 });
 
@@ -23489,25 +23599,25 @@ var require_loglevel = __commonJS({
   }
 });
 
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/utils.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/utils.js
 var require_utils3 = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/utils.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/utils.js"(exports2) {
     "use strict";
     var __importDefault = exports2 && exports2.__importDefault || function(mod) {
       return mod && mod.__esModule ? mod : { "default": mod };
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.extractTranslationMemoryId = exports2.extractStyleProfileId = exports2.extractSpokenTermsId = exports2.extractGlossaryId = exports2.appendCsvDictionaryEntries = exports2.appendDictionaryEntries = exports2.validateAndAppendTextOptions = exports2.appendStyleAndTranslationMemoryOptions = exports2.appendTextsAndReturnIsSingular = exports2.setExtraBodyParameters = exports2.buildURLSearchParams = exports2.resolveExtraBodyParameters = exports2.nonRegionalLanguageCode = exports2.standardizeLanguageCode = exports2.isFreeAccountAuthKey = exports2.toBoolString = exports2.isString = exports2.pipeToStream = exports2.buildQueryString = exports2.timeout = exports2.streamToString = exports2.streamToBuffer = exports2.logInfo = exports2.logDebug = void 0;
+    exports2.checkStatusCode = exports2.extractTranslationMemoryId = exports2.extractStyleProfileId = exports2.extractSpokenTermsId = exports2.extractGlossaryId = exports2.csvDictionaryToJson = exports2.dictionaryEntriesToJson = exports2.validateAndSetTextOptions = exports2.setStyleAndTranslationMemoryOptions = exports2.setTextsAndReturnIsSingular = exports2.mergeExtraBodyParameters = exports2.setExtraBodyParameters = exports2.toFormParameters = exports2.buildTranslationBody = exports2.checkLanguageCode = exports2.nonRegionalLanguageCode = exports2.standardizeLanguageCode = exports2.isFreeAccountAuthKey = exports2.toBoolString = exports2.isString = exports2.pipeToStream = exports2.buildQueryString = exports2.timeout = exports2.readErrorBody = exports2.throwIfAborted = exports2.abortReason = exports2.streamToString = exports2.streamToBuffer = exports2.logInfo = exports2.logDebug = void 0;
     var loglevel_1 = __importDefault(require_loglevel());
+    var http_1 = require("http");
     var errors_1 = require_errors2();
     var logger2 = loglevel_1.default.getLogger("deepl");
     function safeStringify(value) {
-      var _a2;
       try {
         return String(value);
       } catch {
         try {
-          return (_a2 = JSON.stringify(value)) !== null && _a2 !== void 0 ? _a2 : "<unprintable>";
+          return JSON.stringify(value) ?? "<unprintable>";
         } catch {
           return "<unprintable>";
         }
@@ -23543,22 +23653,86 @@ var require_utils3 = __commonJS({
       return (await streamToBuffer(stream)).toString("utf8");
     }
     exports2.streamToString = streamToString;
-    var timeout = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    function abortReason(signal) {
+      return signal.reason;
+    }
+    exports2.abortReason = abortReason;
+    function throwIfAborted(signal) {
+      if (signal?.aborted) {
+        throw abortReason(signal);
+      }
+    }
+    exports2.throwIfAborted = throwIfAborted;
+    async function readErrorBody(stream, signal) {
+      if (!signal)
+        return streamToString(stream);
+      if (signal.aborted) {
+        stream.destroy();
+        throw abortReason(signal);
+      }
+      let onAbort = void 0;
+      const aborted = new Promise((resolve, reject) => {
+        onAbort = () => {
+          stream.destroy();
+          reject(abortReason(signal));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+      });
+      try {
+        return await Promise.race([streamToString(stream), aborted]);
+      } catch (error3) {
+        throwIfAborted(signal);
+        throw error3;
+      } finally {
+        if (onAbort)
+          signal.removeEventListener("abort", onAbort);
+      }
+    }
+    exports2.readErrorBody = readErrorBody;
+    var timeout = (ms, signal) => new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(abortReason(signal));
+        return;
+      }
+      let timer = void 0;
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(abortReason(signal));
+      };
+      timer = setTimeout(() => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
     exports2.timeout = timeout;
     function buildQueryString2(params) {
       return Object.entries(params).map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`).join("&");
     }
     exports2.buildQueryString = buildQueryString2;
-    function pipeToStream(content, outputStream) {
+    function pipeToStream(content, outputStream, signal) {
       return new Promise((resolve, reject) => {
+        let onAbort = void 0;
         const fail = (error3) => {
+          if (onAbort)
+            signal?.removeEventListener("abort", onAbort);
           content.destroy();
           outputStream.destroy();
           reject(error3);
         };
-        content.on("error", (error3) => fail(new errors_1.ConnectionError(`Connection failure: ${error3.message}`, true, error3)));
+        onAbort = () => fail(abortReason(signal));
+        if (signal?.aborted) {
+          onAbort();
+          return;
+        }
+        signal?.addEventListener("abort", onAbort, { once: true });
+        content.on("error", (error3) => fail(signal?.aborted ? abortReason(signal) : new errors_1.ConnectionError(`Connection failure: ${error3.message}`, true, error3)));
         outputStream.on("error", fail);
-        outputStream.on("finish", resolve);
+        outputStream.on("finish", () => {
+          if (onAbort)
+            signal?.removeEventListener("abort", onAbort);
+          resolve();
+        });
         content.pipe(outputStream);
       });
     }
@@ -23576,222 +23750,240 @@ var require_utils3 = __commonJS({
     }
     exports2.isFreeAccountAuthKey = isFreeAccountAuthKey;
     function standardizeLanguageCode(langCode) {
-      if (!isString(langCode) || langCode.length === 0) {
-        throw new errors_1.DeepLError("langCode must be a non-empty string");
+      if (langCode.length === 0) {
+        throw new errors_1.ArgumentError("langCode must be a non-empty string");
       }
       const [lang, region] = langCode.split("-", 2);
       return region === void 0 ? lang.toLowerCase() : `${lang.toLowerCase()}-${region.toUpperCase()}`;
     }
     exports2.standardizeLanguageCode = standardizeLanguageCode;
     function nonRegionalLanguageCode(langCode) {
-      if (!isString(langCode) || langCode.length === 0) {
-        throw new errors_1.DeepLError("langCode must be a non-empty string");
+      if (langCode.length === 0) {
+        throw new errors_1.ArgumentError("langCode must be a non-empty string");
       }
       return langCode.split("-", 2)[0].toLowerCase();
     }
     exports2.nonRegionalLanguageCode = nonRegionalLanguageCode;
-    function joinTagList(tagList) {
-      if (isString(tagList)) {
-        return tagList;
-      } else {
-        return tagList.join(",");
+    function checkLanguageCode(langCode, name) {
+      if (langCode.length === 0) {
+        throw new errors_1.ArgumentError(`Parameter "${name}" must be a non-empty string`);
       }
+      return langCode;
     }
-    function resolveExtraBodyParameters(options) {
-      if ((options === null || options === void 0 ? void 0 : options.extraBodyParameters) !== void 0) {
-        if (options.extraRequestParameters !== void 0) {
-          throw new errors_1.ArgumentError("pass only one of extraBodyParameters and extraRequestParameters");
-        }
-        return options.extraBodyParameters;
-      }
-      return options === null || options === void 0 ? void 0 : options.extraRequestParameters;
+    exports2.checkLanguageCode = checkLanguageCode;
+    function toTagArray(tagList) {
+      const tags = isString(tagList) ? [tagList] : tagList;
+      return tags.flatMap((tag) => tag.split(",")).map((tag) => tag.trim());
     }
-    exports2.resolveExtraBodyParameters = resolveExtraBodyParameters;
-    function buildURLSearchParams(sourceLang, targetLang, formality, glossary, glossaryIds) {
+    function buildTranslationBody(sourceLang, targetLang, formality, glossary, glossaryIds) {
       targetLang = standardizeLanguageCode(targetLang);
-      if (sourceLang !== null) {
+      if (sourceLang !== null && sourceLang !== void 0) {
         sourceLang = standardizeLanguageCode(sourceLang);
       }
-      const hasGlossaryIds = glossaryIds !== void 0 && glossaryIds.length > 0;
-      if (glossary !== void 0 && hasGlossaryIds) {
-        throw new errors_1.DeepLError("glossary and glossaryIds options cannot be used together, please use only one.");
+      const hasGlossary = glossary !== void 0 && glossary !== null;
+      const hasGlossaryIds = glossaryIds !== void 0 && glossaryIds !== null && glossaryIds.length > 0;
+      if (hasGlossary && hasGlossaryIds) {
+        throw new errors_1.ArgumentError("glossary and glossaryIds options cannot be used together, please use only one.");
       }
-      if (glossaryIds !== void 0 && glossaryIds.length > 5) {
-        throw new errors_1.DeepLError("glossaryIds option supports at most 5 glossaries.");
+      if (hasGlossaryIds && glossaryIds.length > 5) {
+        throw new errors_1.ArgumentError("glossaryIds option supports at most 5 glossaries.");
       }
-      const searchParams = new URLSearchParams({
-        target_lang: targetLang
-      });
-      if (sourceLang !== null) {
-        searchParams.append("source_lang", sourceLang);
+      const body = { target_lang: targetLang };
+      if (sourceLang !== null && sourceLang !== void 0) {
+        body.source_lang = sourceLang;
       }
       if (formality !== void 0) {
-        const formalityStr = String(formality).toLowerCase();
-        searchParams.append("formality", formalityStr);
+        body.formality = String(formality).toLowerCase();
       }
-      if (glossary !== void 0) {
+      if (glossary !== void 0 && glossary !== null) {
         if (!isString(glossary)) {
           if (glossary.glossaryId === void 0) {
-            throw new errors_1.DeepLError("glossary option should be a string containing the Glossary ID or a GlossaryInfo object.");
+            throw new errors_1.ArgumentError("glossary option should be a string containing the Glossary ID or a GlossaryInfo object.");
           }
           glossary = glossary.glossaryId;
         }
-        searchParams.append("glossary_id", glossary);
+        body.glossary_id = glossary;
       }
-      if (glossaryIds !== void 0 && glossaryIds.length > 0) {
-        const ids = glossaryIds.map((glossaryId) => {
+      if (hasGlossaryIds) {
+        body.glossary_ids = glossaryIds.map((glossaryId) => {
           if (!isString(glossaryId)) {
-            if (glossaryId.glossaryId === void 0) {
-              throw new errors_1.DeepLError("glossaryIds entries should be strings containing the Glossary ID or GlossaryInfo objects.");
+            if (glossaryId?.glossaryId === void 0) {
+              throw new errors_1.ArgumentError("glossaryIds entries should be strings containing the Glossary ID or GlossaryInfo objects.");
             }
             return glossaryId.glossaryId;
           }
           return glossaryId;
         });
-        searchParams.append("glossary_ids", ids.join(","));
       }
-      return searchParams;
+      return body;
     }
-    exports2.buildURLSearchParams = buildURLSearchParams;
+    exports2.buildTranslationBody = buildTranslationBody;
+    function toFormParameters(body) {
+      const data = new URLSearchParams();
+      for (const [name, value] of Object.entries(body)) {
+        data.append(name, Array.isArray(value) ? value.join(",") : String(value));
+      }
+      return data;
+    }
+    exports2.toFormParameters = toFormParameters;
     function setExtraBodyParameters(data, extraBodyParameters) {
-      if (extraBodyParameters !== void 0) {
-        for (const paramName in extraBodyParameters) {
-          data.set(paramName, extraBodyParameters[paramName]);
+      if (extraBodyParameters === void 0)
+        return;
+      for (const [name, value] of Object.entries(extraBodyParameters)) {
+        if (value === void 0)
+          continue;
+        if (value === null) {
+          data.delete(name);
+        } else if (isString(value)) {
+          data.set(name, value);
+        } else if (Array.isArray(value)) {
+          data.set(name, value.join(","));
+        } else if (typeof value === "object") {
+          data.set(name, JSON.stringify(value));
+        } else {
+          data.set(name, String(value));
         }
       }
     }
     exports2.setExtraBodyParameters = setExtraBodyParameters;
-    function appendTextsAndReturnIsSingular(data, texts) {
+    function mergeExtraBodyParameters(body, extraBodyParameters) {
+      if (extraBodyParameters === void 0)
+        return body;
+      const merged = { ...body };
+      for (const [name, value] of Object.entries(extraBodyParameters)) {
+        if (value === void 0)
+          continue;
+        merged[name] = value;
+      }
+      return merged;
+    }
+    exports2.mergeExtraBodyParameters = mergeExtraBodyParameters;
+    function setTextsAndReturnIsSingular(body, texts) {
       const singular = !Array.isArray(texts);
-      if (singular) {
-        if (!isString(texts) || texts.length === 0) {
-          throw new errors_1.DeepLError("texts parameter must be a non-empty string or array of non-empty strings");
-        }
-        data.append("text", texts);
-      } else {
-        for (const text of texts) {
-          if (!isString(text) || text.length === 0) {
-            throw new errors_1.DeepLError("texts parameter must be a non-empty string or array of non-empty strings");
-          }
-          data.append("text", text);
+      const textArray = singular ? [texts] : texts;
+      for (const text of textArray) {
+        if (text.length === 0) {
+          throw new errors_1.ArgumentError("texts parameter must be a non-empty string or array of non-empty strings");
         }
       }
+      body.text = textArray;
       return singular;
     }
-    exports2.appendTextsAndReturnIsSingular = appendTextsAndReturnIsSingular;
-    function appendStyleAndTranslationMemoryOptions(data, options) {
-      if (options.styleRule !== void 0) {
+    exports2.setTextsAndReturnIsSingular = setTextsAndReturnIsSingular;
+    function setStyleAndTranslationMemoryOptions(body, options) {
+      if (options.styleRule !== void 0 && options.styleRule !== null) {
         if (!isString(options.styleRule)) {
           if (options.styleRule.styleId === void 0) {
-            throw new errors_1.DeepLError("styleRule option should be a StyleId (string) containing the Style Rule ID or a StyleRuleInfo object.");
+            throw new errors_1.ArgumentError("styleRule option should be a StyleId (string) containing the Style Rule ID or a StyleRuleInfo object.");
           }
-          data.append("style_id", options.styleRule.styleId);
+          body.style_id = options.styleRule.styleId;
         } else {
-          data.append("style_id", options.styleRule);
+          body.style_id = options.styleRule;
         }
       }
-      if (options.styleProfile !== void 0) {
+      if (options.styleProfile !== void 0 && options.styleProfile !== null) {
         if (!isString(options.styleProfile)) {
           if (options.styleProfile.styleProfileId === void 0) {
-            throw new errors_1.DeepLError("styleProfile option should be a string containing the style profile ID or a StyleProfile object.");
+            throw new errors_1.ArgumentError("styleProfile option should be a string containing the style profile ID or a StyleProfile object.");
           }
-          data.append("style_profile_id", options.styleProfile.styleProfileId);
+          body.style_profile_id = options.styleProfile.styleProfileId;
         } else {
-          data.append("style_profile_id", options.styleProfile);
+          body.style_profile_id = options.styleProfile;
         }
       }
-      if (options.translationMemory !== void 0) {
+      if (options.translationMemory !== void 0 && options.translationMemory !== null) {
         if (!isString(options.translationMemory)) {
           if (options.translationMemory.translationMemoryId === void 0) {
-            throw new errors_1.DeepLError("translationMemory option should be a TranslationMemoryId (string) or a TranslationMemoryInfo object.");
+            throw new errors_1.ArgumentError("translationMemory option should be a TranslationMemoryId (string) or a TranslationMemoryInfo object.");
           }
-          data.append("translation_memory_id", options.translationMemory.translationMemoryId);
+          body.translation_memory_id = options.translationMemory.translationMemoryId;
         } else {
-          data.append("translation_memory_id", options.translationMemory);
+          body.translation_memory_id = options.translationMemory;
         }
       }
       if (options.translationMemoryThreshold !== void 0) {
-        if (options.translationMemory === void 0) {
-          throw new errors_1.DeepLError("translationMemoryThreshold requires translationMemory");
+        if (options.translationMemory === void 0 || options.translationMemory === null) {
+          throw new errors_1.ArgumentError("translationMemoryThreshold requires translationMemory");
         }
         if (options.translationMemoryThreshold < 0 || options.translationMemoryThreshold > 100) {
-          throw new errors_1.DeepLError("translationMemoryThreshold must be a number between 0 and 100.");
+          throw new errors_1.ArgumentError("translationMemoryThreshold must be a number between 0 and 100.");
         }
-        data.append("translation_memory_threshold", options.translationMemoryThreshold.toString());
+        body.translation_memory_threshold = options.translationMemoryThreshold;
       }
     }
-    exports2.appendStyleAndTranslationMemoryOptions = appendStyleAndTranslationMemoryOptions;
-    function validateAndAppendTextOptions(data, options) {
+    exports2.setStyleAndTranslationMemoryOptions = setStyleAndTranslationMemoryOptions;
+    function validateAndSetTextOptions(body, options) {
       if (!options) {
         return;
       }
       if (options.splitSentences !== void 0) {
         const splitSentences = options.splitSentences.toLowerCase();
-        if (splitSentences === "on" || splitSentences === "default") {
-          data.append("split_sentences", "1");
-        } else if (splitSentences === "off") {
-          data.append("split_sentences", "0");
-        } else {
-          data.append("split_sentences", splitSentences);
-        }
+        body.split_sentences = splitSentences === "off" ? "0" : splitSentences;
       }
       if (options.preserveFormatting !== void 0) {
-        data.append("preserve_formatting", toBoolString(options.preserveFormatting));
+        body.preserve_formatting = Boolean(options.preserveFormatting);
       }
       if (options.tagHandling !== void 0) {
-        data.append("tag_handling", options.tagHandling);
+        body.tag_handling = options.tagHandling;
       }
       if (options.tagHandlingVersion !== void 0) {
-        data.append("tag_handling_version", options.tagHandlingVersion);
+        body.tag_handling_version = options.tagHandlingVersion;
       }
       if (options.outlineDetection !== void 0) {
-        data.append("outline_detection", toBoolString(options.outlineDetection));
+        body.outline_detection = Boolean(options.outlineDetection);
       }
       if (options.context !== void 0) {
-        data.append("context", options.context);
+        body.context = options.context;
       }
       if (options.modelType !== void 0) {
-        data.append("model_type", options.modelType);
+        body.model_type = options.modelType;
       }
       if (options.nonSplittingTags !== void 0) {
-        data.append("non_splitting_tags", joinTagList(options.nonSplittingTags));
+        body.non_splitting_tags = toTagArray(options.nonSplittingTags);
       }
       if (options.splittingTags !== void 0) {
-        data.append("splitting_tags", joinTagList(options.splittingTags));
+        body.splitting_tags = toTagArray(options.splittingTags);
       }
       if (options.ignoreTags !== void 0) {
-        data.append("ignore_tags", joinTagList(options.ignoreTags));
+        body.ignore_tags = toTagArray(options.ignoreTags);
       }
-      appendStyleAndTranslationMemoryOptions(data, options);
-      if (options.customInstructions !== void 0) {
-        for (const instruction of options.customInstructions) {
-          data.append("custom_instructions", instruction);
+      setStyleAndTranslationMemoryOptions(body, options);
+      if (options.customInstructions !== void 0 && options.customInstructions.length > 0) {
+        body.custom_instructions = [...options.customInstructions];
+      }
+    }
+    exports2.validateAndSetTextOptions = validateAndSetTextOptions;
+    function dictionaryEntriesToJson(dictionaries) {
+      for (const dict of dictionaries) {
+        if (!dict?.entries || Object.keys(dict.entries.entries()).length === 0) {
+          throw new errors_1.ArgumentError("glossary dictionary entries must not be empty");
         }
+        checkLanguageCode(dict.sourceLangCode, "sourceLangCode");
+        checkLanguageCode(dict.targetLangCode, "targetLangCode");
       }
+      return dictionaries.map((dict) => ({
+        source_lang: dict.sourceLangCode,
+        target_lang: dict.targetLangCode,
+        entries: dict.entries.toTsv(),
+        entries_format: "tsv"
+      }));
     }
-    exports2.validateAndAppendTextOptions = validateAndAppendTextOptions;
-    function appendDictionaryEntries(data, dictionaries) {
-      dictionaries.forEach((dict, index) => {
-        data.append(`dictionaries[${index}].source_lang`, dict.sourceLangCode);
-        data.append(`dictionaries[${index}].target_lang`, dict.targetLangCode);
-        data.append(`dictionaries[${index}].entries`, dict.entries.toTsv());
-        data.append(`dictionaries[${index}].entries_format`, "tsv");
-      });
+    exports2.dictionaryEntriesToJson = dictionaryEntriesToJson;
+    function csvDictionaryToJson(sourceLanguageCode, targetLanguageCode, csvContent) {
+      return {
+        source_lang: sourceLanguageCode,
+        target_lang: targetLanguageCode,
+        entries: csvContent,
+        entries_format: "csv"
+      };
     }
-    exports2.appendDictionaryEntries = appendDictionaryEntries;
-    function appendCsvDictionaryEntries(data, sourceLanguageCode, targetLanguageCode, csvContent) {
-      data.append("dictionaries[0].source_lang", sourceLanguageCode);
-      data.append("dictionaries[0].target_lang", targetLanguageCode);
-      data.append("dictionaries[0].entries", csvContent);
-      data.append("dictionaries[0].entries_format", "csv");
-    }
-    exports2.appendCsvDictionaryEntries = appendCsvDictionaryEntries;
+    exports2.csvDictionaryToJson = csvDictionaryToJson;
     function extractGlossaryId(glossary) {
       return typeof glossary === "string" ? glossary : glossary.glossaryId;
     }
     exports2.extractGlossaryId = extractGlossaryId;
     function extractSpokenTermsId(spokenTerms) {
-      const spokenTermsId = isString(spokenTerms) ? spokenTerms : spokenTerms === null || spokenTerms === void 0 ? void 0 : spokenTerms.spokenTermsId;
+      const spokenTermsId = isString(spokenTerms) ? spokenTerms : spokenTerms?.spokenTermsId;
       if (!spokenTermsId) {
         throw new errors_1.ArgumentError('Parameter "spokenTerms" must not be empty');
       }
@@ -23799,7 +23991,7 @@ var require_utils3 = __commonJS({
     }
     exports2.extractSpokenTermsId = extractSpokenTermsId;
     function extractStyleProfileId(styleProfile) {
-      const styleProfileId = isString(styleProfile) ? styleProfile : styleProfile === null || styleProfile === void 0 ? void 0 : styleProfile.styleProfileId;
+      const styleProfileId = isString(styleProfile) ? styleProfile : styleProfile?.styleProfileId;
       if (!styleProfileId) {
         throw new errors_1.ArgumentError('Parameter "styleProfile" must not be empty');
       }
@@ -23807,121 +23999,68 @@ var require_utils3 = __commonJS({
     }
     exports2.extractStyleProfileId = extractStyleProfileId;
     function extractTranslationMemoryId(translationMemory) {
-      const translationMemoryId = isString(translationMemory) ? translationMemory : translationMemory.translationMemoryId;
+      const translationMemoryId = isString(translationMemory) ? translationMemory : translationMemory?.translationMemoryId;
       if (!translationMemoryId) {
-        throw new errors_1.DeepLError("translationMemory should be a TranslationMemoryId (string) or a TranslationMemoryInfo object.");
+        throw new errors_1.ArgumentError("translationMemory should be a TranslationMemoryId (string) or a TranslationMemoryInfo object.");
       }
       return translationMemoryId;
     }
     exports2.extractTranslationMemoryId = extractTranslationMemoryId;
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/glossaryEntries.js
-var require_glossaryEntries = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/glossaryEntries.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.GlossaryEntries = void 0;
-    var errors_1 = require_errors2();
-    var utils_1 = require_utils3();
-    var GlossaryEntries = class _GlossaryEntries {
-      /**
-       * Construct a GlossaryEntries object containing the specified entries as an object or a
-       * tab-separated values (TSV) string. The entries and tsv options are mutually exclusive.
-       * @param options Controls how to create glossary entries. If options is unspecified, no
-       *     entries will be created.
-       * @param options.entries Object containing fields storing entries, for example:
-       *     `{'Hello': 'Hallo'}`.
-       * @param options.tsv String containing TSV to parse. Each line should contain a source and
-       *     target term separated by a tab. Empty lines are ignored.
-       * @return GlossaryEntries object containing parsed entries.
-       * @throws DeepLError If given entries contain invalid characters.
-       */
-      constructor(options) {
-        this.implEntries = {};
-        if ((options === null || options === void 0 ? void 0 : options.entries) !== void 0) {
-          if ((options === null || options === void 0 ? void 0 : options.tsv) !== void 0) {
-            throw new errors_1.DeepLError("options.entries and options.tsv are mutually exclusive");
+    function createStatusCodeError(statusCode, message, content, inDocumentDownload) {
+      switch (statusCode) {
+        case 401:
+        case 403:
+          return new errors_1.AuthorizationError(`Authorization failure, check auth_key${message}`);
+        case 456:
+          return new errors_1.QuotaExceededError(`Quota for this billing period has been exceeded${message}`);
+        case 404:
+          return new errors_1.NotFoundError(`Not found${message}`);
+        case 400:
+          return new errors_1.DeepLError(`Bad request${message}`);
+        case 429:
+          return new errors_1.TooManyRequestsError(`Too many requests, DeepL servers are currently experiencing high load${message}`);
+        case 503:
+          if (inDocumentDownload) {
+            return new errors_1.DocumentNotReadyError(`Document not ready${message}`);
+          } else {
+            return new errors_1.DeepLError(`Service unavailable${message}`);
           }
-          Object.assign(this.implEntries, options.entries);
-        } else if ((options === null || options === void 0 ? void 0 : options.tsv) !== void 0) {
-          const tsv = options.tsv;
-          for (const entry of tsv.split(/\r\n|\n|\r/)) {
-            if (entry.length === 0) {
-              continue;
-            }
-            const [source, target, extra] = entry.split("	", 3);
-            if (target === void 0) {
-              throw new errors_1.DeepLError(`Missing tab character in entry '${entry}'`);
-            } else if (extra !== void 0) {
-              throw new errors_1.DeepLError(`Duplicate tab character in entry '${entry}'`);
-            }
-            this.add(source, target, false);
-          }
+        default: {
+          const statusName = http_1.STATUS_CODES[statusCode] || "Unknown";
+          return new errors_1.DeepLError(`Unexpected status code: ${statusCode} ${statusName}${message}, content: ${content}`);
         }
       }
-      /**
-       * Add the specified source-target entry.
-       * @param source Source term of the glossary entry.
-       * @param target Target term of the glossary entry.
-       * @param overwrite If false, throw an error if the source entry already exists.
-       */
-      add(source, target, overwrite = false) {
-        if (!overwrite && source in this.implEntries) {
-          throw new errors_1.DeepLError(`Duplicate source term '${source}'`);
-        }
-        this.implEntries[source] = target;
-      }
-      /**
-       * Retrieve the contained entries.
-       */
-      entries() {
-        return this.implEntries;
-      }
-      /**
-       * Converts glossary entries to a tab-separated values (TSV) string. Each term is trimmed of
-       * leading and trailing whitespace, then validated; the trimmed term is what is written.
-       * @return string containing entries in TSV format.
-       * @throws {Error} If any glossary entries are invalid, for example empty after trimming.
-       */
-      toTsv() {
-        return Object.entries(this.implEntries).map(([source, target]) => {
-          const trimmedSource = source.trim();
-          const trimmedTarget = target.trim();
-          _GlossaryEntries.validateGlossaryTerm(trimmedSource);
-          _GlossaryEntries.validateGlossaryTerm(trimmedTarget);
-          return `${trimmedSource}	${trimmedTarget}`;
-        }).join("\n");
-      }
-      /**
-       * Checks if the given glossary term contains any disallowed characters.
-       * @param term Glossary term to check for validity.
-       * @throws {Error} If the term is not valid or a disallowed character is found.
-       */
-      static validateGlossaryTerm(term) {
-        if (!(0, utils_1.isString)(term) || term.length === 0) {
-          throw new errors_1.DeepLError(`'${term}' is not a valid term.`);
-        }
-        for (let idx = 0; idx < term.length; idx++) {
-          const charCode = term.charCodeAt(idx);
-          if (0 <= charCode && charCode <= 31 || // C0 control characters
-          128 <= charCode && charCode <= 159 || // C1 control characters
-          charCode === 8232 || charCode === 8233) {
-            throw new errors_1.DeepLError(`Term '${term}' contains invalid character: '${term[idx]}' (${charCode})`);
-          }
+    }
+    async function checkStatusCode(statusCode, content, inDocumentDownload = false, signal) {
+      if (200 <= statusCode && statusCode < 300)
+        return;
+      if (content instanceof http_1.IncomingMessage) {
+        try {
+          content = await readErrorBody(content, signal);
+        } catch (e5) {
+          throwIfAborted(signal);
+          content = `Error occurred while reading response: ${e5}`;
         }
       }
-    };
-    exports2.GlossaryEntries = GlossaryEntries;
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/types.js
-var require_types = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/types.js"(exports2) {
-    "use strict";
-    Object.defineProperty(exports2, "__esModule", { value: true });
+      throwIfAborted(signal);
+      let message = "";
+      try {
+        const jsonObj = JSON.parse(content);
+        if (jsonObj.message !== void 0) {
+          message += `, message: ${jsonObj.message}`;
+        }
+        if (jsonObj.detail !== void 0) {
+          message += `, detail: ${jsonObj.detail}`;
+        }
+      } catch (error4) {
+        message = ", " + content;
+      }
+      const error3 = createStatusCodeError(statusCode, message, content, inDocumentDownload);
+      error3.httpStatusCode = statusCode;
+      error3.shouldRetry = statusCode === 429 || statusCode >= 500;
+      throw error3;
+    }
+    exports2.checkStatusCode = checkStatusCode;
   }
 });
 
@@ -39722,7 +39861,7 @@ var require_axios = __commonJS({
         return value;
       }
     };
-    var test23 = (fn, ...args) => {
+    var test24 = (fn, ...args) => {
       try {
         return !!fn(...args);
       } catch (e5) {
@@ -39764,7 +39903,7 @@ var require_axios = __commonJS({
       }
       const isReadableStreamSupported = isFetchSupported && isFunction2(ReadableStream2);
       const encodeText = isFetchSupported && (typeof TextEncoder2 === "function" ? /* @__PURE__ */ ((encoder2) => (str) => encoder2.encode(str))(new TextEncoder2()) : async (str) => new Uint8Array(await new Request(str).arrayBuffer()));
-      const supportsRequestStream = isRequestSupported && isReadableStreamSupported && test23(() => {
+      const supportsRequestStream = isRequestSupported && isReadableStreamSupported && test24(() => {
         let duplexAccessed = false;
         const request = new Request(platform3.origin, {
           body: new ReadableStream2(),
@@ -39780,11 +39919,11 @@ var require_axios = __commonJS({
         }
         return duplexAccessed && !hasContentType;
       });
-      const supportsResponseStream = isResponseSupported && isReadableStreamSupported && test23(() => utils$1.isReadableStream(new Response("").body));
+      const supportsResponseStream = isResponseSupported && isReadableStreamSupported && test24(() => utils$1.isReadableStream(new Response("").body));
       const requestDefaults = Object.assign(/* @__PURE__ */ Object.create(null), DEFAULT_REQUEST_OPTIONS);
-      if (isRequestSupported && !test23(() => new Request(platform3.origin, requestDefaults))) {
+      if (isRequestSupported && !test24(() => new Request(platform3.origin, requestDefaults))) {
         delete requestDefaults.cache;
-        if (!test23(() => new Request(platform3.origin, requestDefaults))) {
+        if (!test24(() => new Request(platform3.origin, requestDefaults))) {
           requestDefaults.cache = DEFAULT_REQUEST_OPTIONS.cache;
         }
       }
@@ -40737,343 +40876,9 @@ var require_axios = __commonJS({
   }
 });
 
-// node_modules/.pnpm/form-data@3.0.5/node_modules/form-data/lib/populate.js
-var require_populate2 = __commonJS({
-  "node_modules/.pnpm/form-data@3.0.5/node_modules/form-data/lib/populate.js"(exports2, module2) {
-    "use strict";
-    module2.exports = function(dst, src) {
-      Object.keys(src).forEach(function(prop) {
-        dst[prop] = dst[prop] || src[prop];
-      });
-      return dst;
-    };
-  }
-});
-
-// node_modules/.pnpm/form-data@3.0.5/node_modules/form-data/lib/form_data.js
-var require_form_data2 = __commonJS({
-  "node_modules/.pnpm/form-data@3.0.5/node_modules/form-data/lib/form_data.js"(exports2, module2) {
-    "use strict";
-    var CombinedStream = require_combined_stream();
-    var util = require("util");
-    var path = require("path");
-    var http = require("http");
-    var https = require("https");
-    var parseUrl2 = require("url").parse;
-    var fs4 = require("fs");
-    var crypto3 = require("crypto");
-    var mime = require_mime_types();
-    var asynckit = require_asynckit();
-    var setToStringTag = require_es_set_tostringtag();
-    var hasOwn2 = require_hasown();
-    var populate = require_populate2();
-    function escapeHeaderParam(str) {
-      return String(str).replace(/\r/g, "%0D").replace(/\n/g, "%0A").replace(/"/g, "%22");
-    }
-    function FormData2(options) {
-      if (!(this instanceof FormData2)) {
-        return new FormData2(options);
-      }
-      this._overheadLength = 0;
-      this._valueLength = 0;
-      this._valuesToMeasure = [];
-      CombinedStream.call(this);
-      options = options || {};
-      for (var option in options) {
-        this[option] = options[option];
-      }
-    }
-    util.inherits(FormData2, CombinedStream);
-    FormData2.LINE_BREAK = "\r\n";
-    FormData2.DEFAULT_CONTENT_TYPE = "application/octet-stream";
-    FormData2.prototype.append = function(field, value, options) {
-      options = options || {};
-      if (typeof options === "string") {
-        options = { filename: options };
-      }
-      var append = CombinedStream.prototype.append.bind(this);
-      if (typeof value === "number" || value == null) {
-        value = String(value);
-      }
-      if (Array.isArray(value)) {
-        this._error(new Error("Arrays are not supported."));
-        return;
-      }
-      var header = this._multiPartHeader(field, value, options);
-      var footer = this._multiPartFooter();
-      append(header);
-      append(value);
-      append(footer);
-      this._trackLength(header, value, options);
-    };
-    FormData2.prototype._trackLength = function(header, value, options) {
-      var valueLength = 0;
-      if (options.knownLength != null) {
-        valueLength += Number(options.knownLength);
-      } else if (Buffer.isBuffer(value)) {
-        valueLength = value.length;
-      } else if (typeof value === "string") {
-        valueLength = Buffer.byteLength(value);
-      }
-      this._valueLength += valueLength;
-      this._overheadLength += Buffer.byteLength(header) + FormData2.LINE_BREAK.length;
-      if (!value || !value.path && !(value.readable && hasOwn2(value, "httpVersion"))) {
-        return;
-      }
-      if (!options.knownLength) {
-        this._valuesToMeasure.push(value);
-      }
-    };
-    FormData2.prototype._lengthRetriever = function(value, callback) {
-      if (hasOwn2(value, "fd")) {
-        if (value.end != null && value.end !== Infinity && value.start != null) {
-          callback(null, value.end + 1 - (value.start ? value.start : 0));
-        } else {
-          fs4.stat(value.path, function(err, stat2) {
-            var fileSize;
-            if (err) {
-              callback(err);
-              return;
-            }
-            fileSize = stat2.size - (value.start ? value.start : 0);
-            callback(null, fileSize);
-          });
-        }
-      } else if (hasOwn2(value, "httpVersion")) {
-        callback(null, Number(value.headers["content-length"]));
-      } else if (hasOwn2(value, "httpModule")) {
-        value.on("response", function(response) {
-          value.pause();
-          callback(null, Number(response.headers["content-length"]));
-        });
-        value.resume();
-      } else {
-        callback("Unknown stream");
-      }
-    };
-    FormData2.prototype._multiPartHeader = function(field, value, options) {
-      if (typeof options.header === "string") {
-        return options.header;
-      }
-      var contentDisposition = this._getContentDisposition(value, options);
-      var contentType = this._getContentType(value, options);
-      var contents = "";
-      var headers = {
-        // add custom disposition as third element or keep it two elements if not
-        "Content-Disposition": ["form-data", 'name="' + escapeHeaderParam(field) + '"'].concat(contentDisposition || []),
-        // if no content type. allow it to be empty array
-        "Content-Type": [].concat(contentType || [])
-      };
-      if (typeof options.header === "object") {
-        populate(headers, options.header);
-      }
-      var header;
-      for (var prop in headers) {
-        if (hasOwn2(headers, prop)) {
-          header = headers[prop];
-          if (header == null) {
-            continue;
-          }
-          if (!Array.isArray(header)) {
-            header = [header];
-          }
-          if (header.length) {
-            contents += prop + ": " + header.join("; ") + FormData2.LINE_BREAK;
-          }
-        }
-      }
-      return "--" + this.getBoundary() + FormData2.LINE_BREAK + contents + FormData2.LINE_BREAK;
-    };
-    FormData2.prototype._getContentDisposition = function(value, options) {
-      var filename, contentDisposition;
-      if (typeof options.filepath === "string") {
-        filename = path.normalize(options.filepath).replace(/\\/g, "/");
-      } else if (options.filename || value && (value.name || value.path)) {
-        filename = path.basename(options.filename || value && (value.name || value.path));
-      } else if (value && value.readable && hasOwn2(value, "httpVersion")) {
-        filename = path.basename(value.client._httpMessage.path || "");
-      }
-      if (filename) {
-        contentDisposition = 'filename="' + escapeHeaderParam(filename) + '"';
-      }
-      return contentDisposition;
-    };
-    FormData2.prototype._getContentType = function(value, options) {
-      var contentType = options.contentType;
-      if (!contentType && value && value.name) {
-        contentType = mime.lookup(value.name);
-      }
-      if (!contentType && value && value.path) {
-        contentType = mime.lookup(value.path);
-      }
-      if (!contentType && value && value.readable && hasOwn2(value, "httpVersion")) {
-        contentType = value.headers["content-type"];
-      }
-      if (!contentType && (options.filepath || options.filename)) {
-        contentType = mime.lookup(options.filepath || options.filename);
-      }
-      if (!contentType && value && typeof value === "object") {
-        contentType = FormData2.DEFAULT_CONTENT_TYPE;
-      }
-      return contentType;
-    };
-    FormData2.prototype._multiPartFooter = function() {
-      return function(next) {
-        var footer = FormData2.LINE_BREAK;
-        var lastPart = this._streams.length === 0;
-        if (lastPart) {
-          footer += this._lastBoundary();
-        }
-        next(footer);
-      }.bind(this);
-    };
-    FormData2.prototype._lastBoundary = function() {
-      return "--" + this.getBoundary() + "--" + FormData2.LINE_BREAK;
-    };
-    FormData2.prototype.getHeaders = function(userHeaders) {
-      var header;
-      var formHeaders = {
-        "content-type": "multipart/form-data; boundary=" + this.getBoundary()
-      };
-      for (header in userHeaders) {
-        if (hasOwn2(userHeaders, header)) {
-          formHeaders[header.toLowerCase()] = userHeaders[header];
-        }
-      }
-      return formHeaders;
-    };
-    FormData2.prototype.setBoundary = function(boundary) {
-      if (typeof boundary !== "string") {
-        throw new TypeError("FormData boundary must be a string");
-      }
-      this._boundary = boundary;
-    };
-    FormData2.prototype.getBoundary = function() {
-      if (!this._boundary) {
-        this._generateBoundary();
-      }
-      return this._boundary;
-    };
-    FormData2.prototype.getBuffer = function() {
-      var dataBuffer = Buffer.alloc(0);
-      var boundary = this.getBoundary();
-      for (var i5 = 0, len = this._streams.length; i5 < len; i5++) {
-        if (typeof this._streams[i5] !== "function") {
-          if (Buffer.isBuffer(this._streams[i5])) {
-            dataBuffer = Buffer.concat([dataBuffer, this._streams[i5]]);
-          } else {
-            dataBuffer = Buffer.concat([dataBuffer, Buffer.from(this._streams[i5])]);
-          }
-          if (typeof this._streams[i5] !== "string" || this._streams[i5].substring(2, boundary.length + 2) !== boundary) {
-            dataBuffer = Buffer.concat([dataBuffer, Buffer.from(FormData2.LINE_BREAK)]);
-          }
-        }
-      }
-      return Buffer.concat([dataBuffer, Buffer.from(this._lastBoundary())]);
-    };
-    FormData2.prototype._generateBoundary = function() {
-      this._boundary = "--------------------------" + crypto3.randomBytes(12).toString("hex");
-    };
-    FormData2.prototype.getLengthSync = function() {
-      var knownLength = this._overheadLength + this._valueLength;
-      if (this._streams.length) {
-        knownLength += this._lastBoundary().length;
-      }
-      if (!this.hasKnownLength()) {
-        this._error(new Error("Cannot calculate proper length in synchronous way."));
-      }
-      return knownLength;
-    };
-    FormData2.prototype.hasKnownLength = function() {
-      var hasKnownLength = true;
-      if (this._valuesToMeasure.length) {
-        hasKnownLength = false;
-      }
-      return hasKnownLength;
-    };
-    FormData2.prototype.getLength = function(cb) {
-      var knownLength = this._overheadLength + this._valueLength;
-      if (this._streams.length) {
-        knownLength += this._lastBoundary().length;
-      }
-      if (!this._valuesToMeasure.length) {
-        process.nextTick(cb.bind(this, null, knownLength));
-        return;
-      }
-      asynckit.parallel(this._valuesToMeasure, this._lengthRetriever, function(err, values) {
-        if (err) {
-          cb(err);
-          return;
-        }
-        values.forEach(function(length) {
-          knownLength += length;
-        });
-        cb(null, knownLength);
-      });
-    };
-    FormData2.prototype.submit = function(params, cb) {
-      var request;
-      var options;
-      var defaults = { method: "post" };
-      if (typeof params === "string") {
-        params = parseUrl2(params);
-        options = populate({
-          port: params.port,
-          path: params.pathname,
-          host: params.hostname,
-          protocol: params.protocol
-        }, defaults);
-      } else {
-        options = populate(params, defaults);
-        if (!options.port) {
-          options.port = options.protocol === "https:" ? 443 : 80;
-        }
-      }
-      options.headers = this.getHeaders(params.headers);
-      if (options.protocol === "https:") {
-        request = https.request(options);
-      } else {
-        request = http.request(options);
-      }
-      this.getLength(function(err, length) {
-        if (err) {
-          this._error(err);
-          return;
-        }
-        request.setHeader("Content-Length", length);
-        this.pipe(request);
-        if (cb) {
-          var onResponse;
-          var callback = function(error3, responce) {
-            request.removeListener("error", callback);
-            request.removeListener("response", onResponse);
-            return cb.call(this, error3, responce);
-          };
-          onResponse = callback.bind(this, null);
-          request.on("error", callback);
-          request.on("response", onResponse);
-        }
-      }.bind(this));
-      return request;
-    };
-    FormData2.prototype._error = function(err) {
-      if (!this.error) {
-        this.error = err;
-        this.pause();
-        this.emit("error", err);
-      }
-    };
-    FormData2.prototype.toString = function() {
-      return "[object FormData]";
-    };
-    setToStringTag(FormData2, "FormData");
-    module2.exports = FormData2;
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/client.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/client.js
 var require_client2 = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/client.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/client.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
       if (k22 === void 0) k22 = k5;
@@ -41102,19 +40907,47 @@ var require_client2 = __commonJS({
       __setModuleDefault(result, mod);
       return result;
     };
-    var __importDefault = exports2 && exports2.__importDefault || function(mod) {
-      return mod && mod.__esModule ? mod : { "default": mod };
-    };
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.createHttpClient = exports2.parseProxy = exports2.buildRequestHeaders = exports2.HttpClient = exports2.RETRYABLE_AXIOS_ERROR_CODES = void 0;
     var errors_1 = require_errors2();
     var utils_1 = require_utils3();
-    var axios_1 = __importDefault(require_axios());
+    var axios_1 = __importStar(require_axios());
     var url_1 = require("url");
-    var form_data_1 = __importDefault(require_form_data2());
+    var async_hooks_1 = require("async_hooks");
+    var diagnosticsChannel = __importStar(require("diagnostics_channel"));
     var https = __importStar(require("https"));
     var http = __importStar(require("http"));
+    var net = __importStar(require("net"));
     var os5 = __importStar(require("os"));
+    var path = __importStar(require("path"));
+    var tls = __importStar(require("tls"));
+    var DOCUMENT_CONTENT_TYPES = {
+      doc: "application/msword",
+      docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      htm: "text/html",
+      html: "text/html",
+      jpeg: "image/jpeg",
+      jpg: "image/jpeg",
+      json: "application/json",
+      markdown: "text/markdown",
+      md: "text/markdown",
+      mif: "application/vnd.mif",
+      odt: "application/vnd.oasis.opendocument.text",
+      pdf: "application/pdf",
+      png: "image/png",
+      pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      rtf: "application/rtf",
+      srt: "application/x-subrip",
+      txt: "text/plain",
+      vtt: "text/vtt",
+      xlf: "application/xliff+xml",
+      xlsm: "application/vnd.ms-excel.sheet.macroenabled.12",
+      xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      xml: "application/xml",
+      yaml: "text/yaml",
+      yml: "text/yaml",
+      zip: "application/zip"
+    };
     exports2.RETRYABLE_AXIOS_ERROR_CODES = /* @__PURE__ */ new Set([
       "ETIMEDOUT",
       "ECONNABORTED",
@@ -41135,35 +40968,59 @@ var require_client2 = __commonJS({
       "ENETUNREACH",
       "ENETDOWN"
     ]);
-    var TIMEOUT_AXIOS_ERROR_CODES = /* @__PURE__ */ new Set(["ETIMEDOUT", "ECONNABORTED"]);
+    var CONNECT_PHASE_AXIOS_ERROR_CODES = /* @__PURE__ */ new Set([
+      "ETIMEDOUT",
+      "ECONNABORTED",
+      "ECONNRESET",
+      "EPIPE"
+    ]);
     var unsentRequestErrors = /* @__PURE__ */ new WeakSet();
+    var bodyCutOffErrors = /* @__PURE__ */ new WeakSet();
     var trackedSockets = /* @__PURE__ */ new WeakSet();
     var connectedSockets = /* @__PURE__ */ new WeakSet();
-    function trackConnects(agent) {
+    function trackConnects(agent, connectedEvent) {
       const base = Object.getPrototypeOf(agent);
       Object.assign(agent, {
         createConnection(...args) {
           const socket = base.createConnection.apply(this, args);
           if (socket) {
             trackedSockets.add(socket);
-            socket.once("connect", () => connectedSockets.add(socket));
+            socket.once(connectedEvent, () => connectedSockets.add(socket));
           }
           return socket;
         }
       });
       return agent;
     }
-    function timedOutBeforeConnect(request) {
+    function failedBeforeConnect(request) {
       if (request === void 0 || request === null)
         return false;
       const socket = request.socket;
       if (!socket)
         return true;
-      return trackedSockets.has(socket) && !connectedSockets.has(socket);
+      if (trackedSockets.has(socket))
+        return !connectedSockets.has(socket);
+      return socket instanceof tls.TLSSocket && socket.alpnProtocol === null;
     }
+    function isProxyAnswer(request) {
+      const { protocol, socket } = request ?? {};
+      return protocol === "https:" && socket instanceof net.Socket && !(socket instanceof tls.TLSSocket);
+    }
+    var attemptGotSocket = new async_hooks_1.AsyncLocalStorage();
+    var requestStart = diagnosticsChannel.channel("http.client.request.start");
+    requestStart.subscribe((message) => {
+      const onGotSocket = attemptGotSocket.getStore();
+      if (onGotSocket === void 0)
+        return;
+      const request = message.request;
+      if (request.socket)
+        onGotSocket();
+      else
+        request.once("socket", onGotSocket);
+    });
     var axiosInstance = axios_1.default.create({
-      httpAgent: trackConnects(new http.Agent({ keepAlive: true })),
-      httpsAgent: trackConnects(new https.Agent({ keepAlive: true }))
+      httpAgent: trackConnects(new http.Agent({ keepAlive: true }), "connect"),
+      httpsAgent: trackConnects(new https.Agent({ keepAlive: true }), "secureConnect")
     });
     var BackoffTimer = class {
       constructor() {
@@ -41184,8 +41041,8 @@ var require_client2 = __commonJS({
       getTimeUntilDeadline() {
         return Math.max(this.deadline - Date.now(), 0);
       }
-      async sleepUntilDeadline() {
-        await (0, utils_1.timeout)(this.getTimeUntilDeadline());
+      async sleepUntilDeadline(signal) {
+        await (0, utils_1.timeout)(this.getTimeUntilDeadline(), signal);
         this.backoff = Math.min(this.backoff * this.backoffMultiplier, this.backoffMax * 1e3);
         this.deadline = Date.now() + this.backoff * (1 + this.backoffJitter * (2 * Math.random() - 1));
         this.numRetries++;
@@ -41211,21 +41068,23 @@ var require_client2 = __commonJS({
           validateStatus: null
           // do not throw errors for any status codes
         };
+        if (options.signal !== void 0) {
+          axiosRequestConfig.signal = options.signal;
+        }
         if (options.rawBody) {
           axiosRequestConfig.data = options.rawBody;
         } else if (options.fileBuffer) {
-          const form = new form_data_1.default();
-          form.append("file", options.fileBuffer, { filename: options.filename });
+          const filename = path.basename(options.filename ?? "");
+          const extension = path.extname(filename).slice(1).toLowerCase();
+          const type = DOCUMENT_CONTENT_TYPES[extension] ?? "application/octet-stream";
+          const form = new FormData();
+          form.append("file", new Blob([options.fileBuffer], { type }), filename);
           if (options.data) {
             for (const [key, value] of options.data.entries()) {
               form.append(key, value);
             }
           }
           axiosRequestConfig.data = form;
-          if (axiosRequestConfig.headers === void 0) {
-            axiosRequestConfig.headers = {};
-          }
-          Object.assign(axiosRequestConfig.headers, form.getHeaders());
         } else if (options.jsonBody) {
           axiosRequestConfig.data = options.jsonBody;
           if (axiosRequestConfig.headers === void 0) {
@@ -41241,6 +41100,8 @@ var require_client2 = __commonJS({
           } else {
             axiosRequestConfig.data = options.data;
           }
+        } else {
+          axiosRequestConfig.headers = { ...headers, "Content-Type": false };
         }
         axiosRequestConfig.proxy = this.proxy;
         return axiosRequestConfig;
@@ -41255,6 +41116,7 @@ var require_client2 = __commonJS({
        */
       async sendRequestWithBackoff(method, url, options, responseAsStream = false) {
         options = options === void 0 ? {} : options;
+        (0, utils_1.throwIfAborted)(options.signal);
         (0, utils_1.logInfo)(`Request to DeepL API ${method} ${url}`);
         (0, utils_1.logDebug)(`Request details: ${options.data}`);
         const backoff = new BackoffTimer();
@@ -41266,17 +41128,20 @@ var require_client2 = __commonJS({
             response = await _HttpClient.sendAxiosRequest(axiosRequestConfig);
             error3 = void 0;
           } catch (e5) {
+            if (options.signal?.aborted) {
+              throw e5;
+            }
             response = void 0;
             error3 = e5;
           }
-          if (!_HttpClient.shouldRetry(response === null || response === void 0 ? void 0 : response.statusCode, error3, options.retryOnlyUnprocessed) || backoff.getNumRetries() >= this.maxRetries) {
+          if (!_HttpClient.shouldRetry(response?.statusCode, error3, options.retryOnlyUnprocessed) || backoff.getNumRetries() >= this.maxRetries) {
             break;
           }
           if (error3 !== void 0) {
             (0, utils_1.logDebug)(`Encountered a retryable-error: ${error3.message}`);
           }
           (0, utils_1.logInfo)(`Starting retry ${backoff.getNumRetries() + 1} for request ${method} ${url} after sleeping for ${backoff.getTimeUntilDeadline()} seconds.`);
-          await backoff.sleepUntilDeadline();
+          await backoff.sleepUntilDeadline(options.signal);
         }
         if (response !== void 0) {
           const { statusCode, content } = response;
@@ -41287,7 +41152,7 @@ var require_client2 = __commonJS({
           return response;
         } else {
           if (options.retryOnlyUnprocessed && error3 !== void 0) {
-            error3.shouldRetry = unsentRequestErrors.has(error3);
+            error3.shouldRetry = unsentRequestErrors.has(error3) || bodyCutOffErrors.has(error3);
           }
           throw error3;
         }
@@ -41298,8 +41163,19 @@ var require_client2 = __commonJS({
        * @private
        */
       static async sendAxiosRequest(axiosRequestConfig) {
+        const signal = axiosRequestConfig.signal;
+        const attempt = new AbortController();
+        const timer = setTimeout(() => attempt.abort(), axiosRequestConfig.timeout);
+        const forwardAbort = () => attempt.abort();
+        signal?.addEventListener("abort", forwardAbort, { once: true });
         try {
-          const response = await axiosInstance.request(axiosRequestConfig);
+          const response = await attemptGotSocket.run(() => clearTimeout(timer), () => axiosInstance.request({
+            ...axiosRequestConfig,
+            signal: attempt.signal
+          }));
+          if (isProxyAnswer(response.request)) {
+            throw new errors_1.ConnectionError(`Connection failure: proxy answered CONNECT with HTTP ${response.status}`);
+          }
           if (response.headers !== void 0) {
             (0, utils_1.logDebug)("Trace details:", {
               xTraceId: response.headers["x-trace-id"]
@@ -41315,21 +41191,35 @@ var require_client2 = __commonJS({
             content: response.data
           };
         } catch (axios_error_raw) {
-          const axiosError = axios_error_raw;
+          if (signal?.aborted) {
+            throw (0, utils_1.abortReason)(signal);
+          }
+          if (axios_error_raw instanceof errors_1.ConnectionError)
+            throw axios_error_raw;
+          let axiosError = axios_error_raw;
+          if (attempt.signal.aborted) {
+            axiosError = new axios_1.AxiosError(`timeout of ${axiosRequestConfig.timeout}ms exceeded`, axios_1.AxiosError.ECONNABORTED, axiosError.config, axiosError.request);
+          }
           const message = axiosError.message || "";
           const error3 = new errors_1.ConnectionError(`Connection failure: ${message}`);
           error3.error = axiosError;
-          if (axiosError.code !== void 0 && exports2.RETRYABLE_AXIOS_ERROR_CODES.has(axiosError.code)) {
+          if (axiosError.response !== void 0) {
+            error3.shouldRetry = true;
+            bodyCutOffErrors.add(error3);
+          } else if (axiosError.code !== void 0 && exports2.RETRYABLE_AXIOS_ERROR_CODES.has(axiosError.code)) {
             error3.shouldRetry = true;
           } else {
             (0, utils_1.logDebug)("Unrecognized axios error", axiosError);
             error3.shouldRetry = false;
           }
           const code = axiosError.code;
-          if (code !== void 0 && (UNSENT_AXIOS_ERROR_CODES.has(code) || TIMEOUT_AXIOS_ERROR_CODES.has(code) && timedOutBeforeConnect(axiosError.request))) {
+          if (axiosError.response === void 0 && code !== void 0 && (UNSENT_AXIOS_ERROR_CODES.has(code) || CONNECT_PHASE_AXIOS_ERROR_CODES.has(code) && failedBeforeConnect(axiosError.request))) {
             unsentRequestErrors.add(error3);
           }
           throw error3;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", forwardAbort);
         }
       }
       static shouldRetry(statusCode, error3, onlyUnprocessed) {
@@ -41342,7 +41232,7 @@ var require_client2 = __commonJS({
     };
     exports2.HttpClient = HttpClient2;
     function constructUserAgentString(sendPlatformInfo, appInfo) {
-      let libraryInfoString = "deepl-node/1.29.0";
+      let libraryInfoString = "deepl-node/2.0.0";
       if (sendPlatformInfo) {
         const systemType = os5.type();
         const systemVersion = os5.version();
@@ -41365,16 +41255,15 @@ var require_client2 = __commonJS({
       "user-agent": "User-Agent"
     };
     function buildRequestHeaders(authKey, options) {
-      var _a2, _b;
       const headers = {
         Authorization: `DeepL-Auth-Key ${authKey}`,
-        "User-Agent": constructUserAgentString((options === null || options === void 0 ? void 0 : options.sendPlatformInfo) !== false, options === null || options === void 0 ? void 0 : options.appInfo)
+        "User-Agent": constructUserAgentString(options?.sendPlatformInfo !== false, options?.appInfo)
       };
-      for (const [name, value] of Object.entries((_a2 = options === null || options === void 0 ? void 0 : options.headers) !== null && _a2 !== void 0 ? _a2 : {})) {
+      for (const [name, value] of Object.entries(options?.headers ?? {})) {
         const lowerName = name.toLowerCase();
         if (IGNORED_CUSTOM_HEADERS.has(lowerName))
           continue;
-        headers[(_b = LIBRARY_HEADER_NAMES[lowerName]) !== null && _b !== void 0 ? _b : name] = value;
+        headers[LIBRARY_HEADER_NAMES[lowerName] ?? name] = value;
       }
       return headers;
     }
@@ -41383,11 +41272,15 @@ var require_client2 = __commonJS({
       if (typeof proxy !== "string") {
         return proxy;
       }
+      const message = "proxy must be an http or https URL with a host";
       let url;
       try {
         url = new URL(proxy);
-      } catch (error3) {
-        throw new errors_1.ArgumentError(`Invalid proxy URL: ${proxy}`, error3);
+      } catch {
+        throw new errors_1.ArgumentError(message);
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:" || url.hostname === "") {
+        throw new errors_1.ArgumentError(message);
       }
       const protocol = url.protocol.replace(/:$/, "");
       const config = {
@@ -41404,21 +41297,33 @@ var require_client2 = __commonJS({
       return config;
     }
     exports2.parseProxy = parseProxy;
+    function validateServerUrl(serverUrl) {
+      const message = "serverUrl must be an absolute http or https URL with a host";
+      let url;
+      try {
+        url = new URL(String(serverUrl));
+      } catch {
+        throw new errors_1.ArgumentError(message);
+      }
+      if (url.protocol !== "http:" && url.protocol !== "https:" || url.hostname === "") {
+        throw new errors_1.ArgumentError(message);
+      }
+    }
     function createHttpClient(serverUrl, headers, options) {
-      var _a2, _b;
-      const maxRetries = (_a2 = options === null || options === void 0 ? void 0 : options.maxRetries) !== null && _a2 !== void 0 ? _a2 : 5;
+      const maxRetries = options?.maxRetries ?? 5;
       if (!Number.isInteger(maxRetries) || maxRetries < 0) {
         throw new errors_1.ArgumentError(`maxRetries must be a non-negative integer, got: ${maxRetries}`);
       }
-      return new HttpClient2(serverUrl, headers, maxRetries, (_b = options === null || options === void 0 ? void 0 : options.minTimeout) !== null && _b !== void 0 ? _b : 1e4, parseProxy(options === null || options === void 0 ? void 0 : options.proxy));
+      validateServerUrl(serverUrl);
+      return new HttpClient2(serverUrl, headers, maxRetries, options?.minTimeout ?? 1e4, parseProxy(options?.proxy));
     }
     exports2.createHttpClient = createHttpClient;
   }
 });
 
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/parsing.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/parsing.js
 var require_parsing = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/parsing.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/parsing.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.parseCustomTagUsageReport = exports2.parseAdminUsageReport = exports2.parseDeveloperKeyList = exports2.parseDeveloperKey = exports2.parseLanguageSupportList = exports2.parseLanguageResourceList = exports2.parseTranslationMemoryJob = exports2.isTranslationMemoryJobStatusOk = exports2.isTranslationMemoryJobStatusDone = exports2.parseTranslationMemoryExport = exports2.parseTranslationMemoryImport = exports2.parseTranslationMemorySegments = exports2.parseTranslationMemoryInfoList = exports2.parseTranslationMemoryInfoJson = exports2.parseTranslationMemoryInfo = exports2.parseStyleProfileList = exports2.parseStyleProfile = exports2.parseStyleRuleInfoList = exports2.parseStyleRuleInfo = exports2.parseCustomInstruction = exports2.parseDocumentHandle = exports2.parseGlossaryLanguagePairArrayV3 = exports2.parseTargetLanguageArrayV3 = exports2.parseSourceLanguageArrayV3 = exports2.parseWriteResultArray = exports2.parseTextResultArray = exports2.parseUsage = exports2.parseDocumentStatus = exports2.parseGlossaryInfoList = exports2.parseMultilingualGlossaryInfo = exports2.parseGlossaryInfo = exports2.parseSpokenTermsEntries = exports2.parseSpokenTermsList = exports2.parseSpokenTermsArray = exports2.parseSpokenTerms = exports2.parseResponse = exports2.parseListMultilingualGlossaries = exports2.parseMultilingualGlossaryDictionaryEntries = exports2.parseMultilingualGlossaryDictionaryInfo = void 0;
@@ -41441,32 +41346,25 @@ var require_parsing = __commonJS({
       /**
        * @private Package users should not need to construct this class.
        */
-      constructor(character, document2, teamDocument, proUsage) {
+      constructor(character, proUsage) {
         this.character = character;
-        this.document = document2;
-        this.teamDocument = teamDocument;
-        this.apiKeyCharacter = proUsage === null || proUsage === void 0 ? void 0 : proUsage.apiKeyCharacter;
-        this.speechToTextMinutes = proUsage === null || proUsage === void 0 ? void 0 : proUsage.speechToTextMinutes;
-        this.speechToSpeechMinutes = proUsage === null || proUsage === void 0 ? void 0 : proUsage.speechToSpeechMinutes;
-        this.products = proUsage === null || proUsage === void 0 ? void 0 : proUsage.products;
-        this.startTime = proUsage === null || proUsage === void 0 ? void 0 : proUsage.startTime;
-        this.endTime = proUsage === null || proUsage === void 0 ? void 0 : proUsage.endTime;
+        this.apiKeyCharacter = proUsage?.apiKeyCharacter;
+        this.speechToTextMinutes = proUsage?.speechToTextMinutes;
+        this.speechToSpeechMinutes = proUsage?.speechToSpeechMinutes;
+        this.products = proUsage?.products;
+        this.startTime = proUsage?.startTime;
+        this.endTime = proUsage?.endTime;
       }
       /**
-       * Returns true if the character, document or team document usage has reached or passed its
-       * limit, otherwise false. Does not check apiKeyCharacter or the speech usage.
+       * Returns true if the account's character limit or this API key's character limit is reached;
+       * the speech minutes have their own details.
        */
-      anyLimitReached() {
-        var _a2, _b, _c5;
-        return ((_a2 = this.character) === null || _a2 === void 0 ? void 0 : _a2.limitReached()) || ((_b = this.document) === null || _b === void 0 ? void 0 : _b.limitReached()) || ((_c5 = this.teamDocument) === null || _c5 === void 0 ? void 0 : _c5.limitReached()) || false;
+      anyCharacterLimitReached() {
+        return this.character?.limitReached() === true || this.apiKeyCharacter?.limitReached() === true;
       }
       /** Converts the usage details to a human-readable string. */
       toString() {
-        const labelledDetails = [
-          ["Characters", this.character],
-          ["Documents", this.document],
-          ["Team documents", this.teamDocument]
-        ];
+        const labelledDetails = [["Characters", this.character]];
         const detailsString = labelledDetails.filter(([, detail]) => detail).map(([label, detail]) => `${label}: ${detail.count} of ${detail.limit}`);
         return "Usage this billing period:\n" + detailsString.join("\n");
       }
@@ -41534,12 +41432,11 @@ var require_parsing = __commonJS({
       return { lang: obj.lang, entryCount: obj.entry_count };
     }
     function parseRawSpokenTerms(obj) {
-      var _a2;
       return {
         spokenTermsId: obj.spoken_terms_id,
         name: obj.name,
         creationTime: new Date(obj.creation_time),
-        termLists: ((_a2 = obj.term_lists) !== null && _a2 !== void 0 ? _a2 : []).map(parseRawSpokenTermsList)
+        termLists: (obj.term_lists ?? []).map(parseRawSpokenTermsList)
       };
     }
     function parseResponse(json, convert) {
@@ -41563,10 +41460,7 @@ var require_parsing = __commonJS({
     }
     exports2.parseSpokenTerms = parseSpokenTerms;
     function parseSpokenTermsArray(json) {
-      return parseResponse(json, (obj) => {
-        var _a2;
-        return ((_a2 = obj.spoken_terms) !== null && _a2 !== void 0 ? _a2 : []).map(parseRawSpokenTerms);
-      });
+      return parseResponse(json, (obj) => (obj.spoken_terms ?? []).map(parseRawSpokenTerms));
     }
     exports2.parseSpokenTermsArray = parseSpokenTermsArray;
     function parseSpokenTermsList(json) {
@@ -41574,13 +41468,10 @@ var require_parsing = __commonJS({
     }
     exports2.parseSpokenTermsList = parseSpokenTermsList;
     function parseSpokenTermsEntries(json) {
-      return parseResponse(json, (obj) => {
-        var _a2;
-        return {
-          lang: obj.lang,
-          entries: ((_a2 = obj.entries) !== null && _a2 !== void 0 ? _a2 : "").split("\n").filter((term) => term.length > 0)
-        };
-      });
+      return parseResponse(json, (obj) => ({
+        lang: obj.lang,
+        entries: (obj.entries ?? "").split("\n").filter((term) => term.length > 0)
+      }));
     }
     exports2.parseSpokenTermsEntries = parseSpokenTermsEntries;
     function parseGlossaryInfo(json) {
@@ -41613,10 +41504,10 @@ var require_parsing = __commonJS({
     function parseOptionalString(value) {
       return typeof value === "string" ? value : void 0;
     }
-    function parseDocumentStatus(json) {
+    function parseDocumentStatus(json, documentId) {
       try {
         const obj = JSON.parse(json);
-        return new DocumentStatusImpl(obj.status, parseOptionalString(obj.document_id), obj.seconds_remaining, obj.billed_characters, obj.error_message);
+        return new DocumentStatusImpl(obj.status, parseOptionalString(obj.document_id) ?? documentId ?? "", obj.seconds_remaining, obj.billed_characters, obj.error_message);
       } catch (error3) {
         throw new errors_1.DeepLError(`Error parsing response JSON: ${error3}`);
       }
@@ -41653,7 +41544,7 @@ var require_parsing = __commonJS({
     function parseUsage(json) {
       try {
         const obj = JSON.parse(json);
-        return new UsageImpl(parseUsageDetail(obj, "character"), parseUsageDetail(obj, "document"), parseUsageDetail(obj, "team_document"), {
+        return new UsageImpl(parseUsageDetail(obj, "character"), {
           apiKeyCharacter: parseUsageDetail(obj, "api_key_character"),
           speechToTextMinutes: parseUsageDetail(obj, "speech_to_text_minutes"),
           speechToSpeechMinutes: parseUsageDetail(obj, "speech_to_speech_minutes"),
@@ -41714,12 +41605,11 @@ var require_parsing = __commonJS({
       }
     }
     function parseTargetLanguageV3(lang) {
-      var _a2;
       try {
         return {
           name: lang.name,
           code: (0, utils_1.standardizeLanguageCode)(lang.lang),
-          supportsFormality: "formality" in ((_a2 = lang.features) !== null && _a2 !== void 0 ? _a2 : {})
+          supportsFormality: "formality" in (lang.features ?? {})
         };
       } catch (error3) {
         throw new errors_1.DeepLError(`Error parsing response JSON: ${error3}`);
@@ -41764,20 +41654,6 @@ var require_parsing = __commonJS({
       }
     }
     exports2.parseDocumentHandle = parseDocumentHandle;
-    function parseConfiguredRules(configuredRulesData) {
-      if (!configuredRulesData) {
-        return void 0;
-      }
-      return {
-        datesAndTimes: configuredRulesData.dates_and_times,
-        formatting: configuredRulesData.formatting,
-        numbers: configuredRulesData.numbers,
-        punctuation: configuredRulesData.punctuation,
-        spellingAndGrammar: configuredRulesData.spelling_and_grammar,
-        styleAndTone: configuredRulesData.style_and_tone,
-        vocabulary: configuredRulesData.vocabulary
-      };
-    }
     function parseCustomInstruction(instruction) {
       return {
         id: instruction.id,
@@ -41797,7 +41673,7 @@ var require_parsing = __commonJS({
           updatedTime: new Date(styleRule.updated_time),
           language: styleRule.language,
           version: styleRule.version,
-          configuredRules: parseConfiguredRules(styleRule.configured_rules),
+          configuredRules: styleRule.configured_rules,
           customInstructions
         };
       } catch (error3) {
@@ -41825,10 +41701,9 @@ var require_parsing = __commonJS({
       return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
     }
     function parseRawStyleProfile(obj) {
-      var _a2, _b, _c5, _d;
       return {
-        styleProfileId: (_a2 = obj.style_profile_id) !== null && _a2 !== void 0 ? _a2 : "",
-        name: (_b = obj.name) !== null && _b !== void 0 ? _b : "",
+        styleProfileId: obj.style_profile_id ?? "",
+        name: obj.name ?? "",
         description: parseOptionalString(obj.description),
         industry: parseOptionalString(obj.industry),
         glossaryIds: parseIdList(obj.glossary_ids),
@@ -41836,8 +41711,8 @@ var require_parsing = __commonJS({
         translationMemoryIds: parseIdList(obj.translation_memory_ids),
         glossaryPriorityOrderEnabled: obj.glossary_priority_order_enabled === true,
         // Required on the wire; a missing or malformed value gives an invalid Date, never a throw
-        creationTime: new Date((_c5 = parseOptionalString(obj.creation_time)) !== null && _c5 !== void 0 ? _c5 : NaN),
-        updatedTime: new Date((_d = parseOptionalString(obj.updated_time)) !== null && _d !== void 0 ? _d : NaN)
+        creationTime: new Date(parseOptionalString(obj.creation_time) ?? NaN),
+        updatedTime: new Date(parseOptionalString(obj.updated_time) ?? NaN)
       };
     }
     function parseStyleProfile(json) {
@@ -41846,7 +41721,7 @@ var require_parsing = __commonJS({
     exports2.parseStyleProfile = parseStyleProfile;
     function parseStyleProfileList(json) {
       return parseResponse(json, (obj) => {
-        const list2 = obj === null || obj === void 0 ? void 0 : obj.style_profiles;
+        const list2 = obj?.style_profiles;
         if (!Array.isArray(list2)) {
           return [];
         }
@@ -41884,29 +41759,25 @@ var require_parsing = __commonJS({
     }
     exports2.parseTranslationMemoryInfoList = parseTranslationMemoryInfoList;
     function parseTranslationMemorySegments(json) {
-      var _a2, _b;
       try {
         const obj = JSON.parse(json);
         return {
-          segments: ((_a2 = obj.segments) !== null && _a2 !== void 0 ? _a2 : []).map((segment) => {
-            var _a3;
-            return {
-              sourceSegmentId: segment.source_segment_id,
-              sourceText: segment.source_text,
-              creationTime: parseOptionalTimestamp(segment.creation_time),
-              updatedTime: parseOptionalTimestamp(segment.updated_time),
-              lastUsedTime: parseOptionalTimestamp(segment.last_used_time),
-              targets: ((_a3 = segment.targets) !== null && _a3 !== void 0 ? _a3 : []).map((target) => ({
-                targetSegmentId: target.target_segment_id,
-                targetLanguage: target.target_language,
-                targetText: target.target_text,
-                creationTime: parseOptionalTimestamp(target.creation_time),
-                updatedTime: parseOptionalTimestamp(target.updated_time),
-                lastUsedTime: parseOptionalTimestamp(target.last_used_time)
-              }))
-            };
-          }),
-          segmentCount: (_b = obj.segment_count) !== null && _b !== void 0 ? _b : 0,
+          segments: (obj.segments ?? []).map((segment) => ({
+            sourceSegmentId: segment.source_segment_id,
+            sourceText: segment.source_text,
+            creationTime: parseOptionalTimestamp(segment.creation_time),
+            updatedTime: parseOptionalTimestamp(segment.updated_time),
+            lastUsedTime: parseOptionalTimestamp(segment.last_used_time),
+            targets: (segment.targets ?? []).map((target) => ({
+              targetSegmentId: target.target_segment_id,
+              targetLanguage: target.target_language,
+              targetText: target.target_text,
+              creationTime: parseOptionalTimestamp(target.creation_time),
+              updatedTime: parseOptionalTimestamp(target.updated_time),
+              lastUsedTime: parseOptionalTimestamp(target.last_used_time)
+            }))
+          })),
+          segmentCount: obj.segment_count ?? 0,
           nextPageCursor: obj.next_page_cursor
         };
       } catch (error3) {
@@ -41928,12 +41799,11 @@ var require_parsing = __commonJS({
     }
     exports2.parseTranslationMemoryImport = parseTranslationMemoryImport;
     function parseTranslationMemoryExport(json, reusedExisting) {
-      var _a2;
       try {
         const obj = JSON.parse(json);
         return {
           jobId: obj.job_id,
-          translationMemoryId: (_a2 = obj.parameters) === null || _a2 === void 0 ? void 0 : _a2.translation_memory_id,
+          translationMemoryId: obj.parameters?.translation_memory_id,
           reusedExisting
         };
       } catch (error3) {
@@ -41942,7 +41812,7 @@ var require_parsing = __commonJS({
     }
     exports2.parseTranslationMemoryExport = parseTranslationMemoryExport;
     function isTranslationMemoryJobStatusDone(status) {
-      return status === "completed" || status === "downloaded";
+      return status === "completed";
     }
     exports2.isTranslationMemoryJobStatusDone = isTranslationMemoryJobStatusDone;
     function isTranslationMemoryJobStatusOk(status) {
@@ -41950,34 +41820,30 @@ var require_parsing = __commonJS({
     }
     exports2.isTranslationMemoryJobStatusOk = isTranslationMemoryJobStatusOk;
     function parseTranslationMemoryJob(json) {
-      var _a2, _b, _c5, _d, _e5, _f, _g;
       try {
         const obj = JSON.parse(json);
-        const results = ((_a2 = obj.results) !== null && _a2 !== void 0 ? _a2 : []).map((result2) => {
-          var _a3, _b2, _c6;
-          return {
-            status: (_a3 = result2.status) !== null && _a3 !== void 0 ? _a3 : "",
-            requiredAction: (_b2 = result2.status_metadata) === null || _b2 === void 0 ? void 0 : _b2.required_action,
-            downloadUrl: result2.download_url,
-            expiresAt: parseOptionalTimestamp(result2.expires_at),
-            errorMessage: (_c6 = result2.error) === null || _c6 === void 0 ? void 0 : _c6.message,
-            translationMemoryId: result2.translation_memory_id,
-            skippedSegmentCount: result2.skipped_segment_count
-          };
-        });
+        const results = (obj.results ?? []).map((result2) => ({
+          status: result2.status ?? "",
+          requiredAction: result2.status_metadata?.required_action,
+          downloadUrl: result2.download_url,
+          expiresAt: parseOptionalTimestamp(result2.expires_at),
+          errorMessage: result2.error?.message,
+          translationMemoryId: result2.translation_memory_id,
+          skippedSegmentCount: result2.skipped_segment_count
+        }));
         const result = results[0];
-        const status = result === null || result === void 0 ? void 0 : result.status;
+        const status = result?.status;
         return {
           jobId: obj.job_id,
-          operation: (_b = obj.operation) !== null && _b !== void 0 ? _b : "",
-          product: (_c5 = obj.product) !== null && _c5 !== void 0 ? _c5 : "translation_memory",
+          operation: obj.operation ?? "",
+          product: obj.product ?? "translation_memory",
           results,
-          creationTime: parseOptionalTimestamp(obj.creation_time),
-          updatedTime: parseOptionalTimestamp(obj.updated_time),
-          translationMemoryId: (_d = obj.parameters) === null || _d === void 0 ? void 0 : _d.translation_memory_id,
-          displayName: (_e5 = obj.parameters) === null || _e5 === void 0 ? void 0 : _e5.display_name,
-          sourceContentType: (_f = obj.source_file) === null || _f === void 0 ? void 0 : _f.content_type,
-          sourceContentLength: (_g = obj.source_file) === null || _g === void 0 ? void 0 : _g.content_length,
+          creationTime: parseOptionalTimestamp(obj.creation_time) ?? /* @__PURE__ */ new Date(NaN),
+          updatedTime: parseOptionalTimestamp(obj.updated_time) ?? /* @__PURE__ */ new Date(NaN),
+          translationMemoryId: obj.parameters?.translation_memory_id,
+          displayName: obj.parameters?.display_name,
+          sourceContentType: obj.source_file?.content_type,
+          sourceContentLength: obj.source_file?.content_length,
           result,
           status,
           done: () => isTranslationMemoryJobStatusDone(status),
@@ -41992,9 +41858,8 @@ var require_parsing = __commonJS({
       try {
         const obj = JSON.parse(json);
         return obj.map((resource) => {
-          var _a2;
           const features = {};
-          for (const feature of (_a2 = resource.features) !== null && _a2 !== void 0 ? _a2 : []) {
+          for (const feature of resource.features ?? []) {
             features[feature.name] = {
               name: feature.name,
               needsSourceSupport: feature.needs_source_support === true,
@@ -42012,9 +41877,8 @@ var require_parsing = __commonJS({
       try {
         const obj = JSON.parse(json);
         return obj.map((lang) => {
-          var _a2;
           const features = {};
-          for (const [name, feature] of Object.entries((_a2 = lang.features) !== null && _a2 !== void 0 ? _a2 : {})) {
+          for (const [name, feature] of Object.entries(lang.features ?? {})) {
             features[name] = { status: feature.status };
           }
           return {
@@ -42104,12 +41968,12 @@ var require_parsing = __commonJS({
     function parseAdminUsageBreakdown(obj) {
       const b5 = isRecord(obj) ? obj : void 0;
       return {
-        totalCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.total_characters, 0),
-        textTranslationCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.text_translation_characters, 0),
-        documentTranslationCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.document_translation_characters, 0),
-        textImprovementCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.text_improvement_characters, 0),
-        speechToTextMinutes: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.speech_to_text_minutes, 0),
-        speechToSpeechMinutes: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.speech_to_speech_minutes, void 0)
+        totalCharacters: numberOr(b5?.total_characters, 0),
+        textTranslationCharacters: numberOr(b5?.text_translation_characters, 0),
+        documentTranslationCharacters: numberOr(b5?.document_translation_characters, 0),
+        textImprovementCharacters: numberOr(b5?.text_improvement_characters, 0),
+        speechToTextMinutes: numberOr(b5?.speech_to_text_minutes, 0),
+        speechToSpeechMinutes: numberOr(b5?.speech_to_speech_minutes, void 0)
       };
     }
     function parseKeyUsage(obj) {
@@ -42147,11 +42011,11 @@ var require_parsing = __commonJS({
     function parseCustomTagUsageBreakdown(obj) {
       const b5 = isRecord(obj) ? obj : void 0;
       return {
-        totalCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.total_characters, 0),
-        textTranslationCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.text_translation_characters, 0),
-        textImprovementCharacters: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.text_improvement_characters, 0),
-        speechToTextMinutes: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.speech_to_text_minutes, 0),
-        speechToSpeechMinutes: numberOr(b5 === null || b5 === void 0 ? void 0 : b5.speech_to_speech_minutes, void 0)
+        totalCharacters: numberOr(b5?.total_characters, 0),
+        textTranslationCharacters: numberOr(b5?.text_translation_characters, 0),
+        textImprovementCharacters: numberOr(b5?.text_improvement_characters, 0),
+        speechToTextMinutes: numberOr(b5?.speech_to_text_minutes, 0),
+        speechToSpeechMinutes: numberOr(b5?.speech_to_speech_minutes, void 0)
       };
     }
     function parseCustomTagUsage(obj) {
@@ -42187,3774 +42051,15 @@ var require_parsing = __commonJS({
   }
 });
 
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/constants.js
-var require_constants6 = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/constants.js"(exports2, module2) {
-    module2.exports = {
-      /* The local file header */
-      LOCHDR: 30,
-      // LOC header size
-      LOCSIG: 67324752,
-      // "PK\003\004"
-      LOCVER: 4,
-      // version needed to extract
-      LOCFLG: 6,
-      // general purpose bit flag
-      LOCHOW: 8,
-      // compression method
-      LOCTIM: 10,
-      // modification time (2 bytes time, 2 bytes date)
-      LOCCRC: 14,
-      // uncompressed file crc-32 value
-      LOCSIZ: 18,
-      // compressed size
-      LOCLEN: 22,
-      // uncompressed size
-      LOCNAM: 26,
-      // filename length
-      LOCEXT: 28,
-      // extra field length
-      /* The Data descriptor */
-      EXTSIG: 134695760,
-      // "PK\007\008"
-      EXTHDR: 16,
-      // EXT header size
-      EXTCRC: 4,
-      // uncompressed file crc-32 value
-      EXTSIZ: 8,
-      // compressed size
-      EXTLEN: 12,
-      // uncompressed size
-      /* The central directory file header */
-      CENHDR: 46,
-      // CEN header size
-      CENSIG: 33639248,
-      // "PK\001\002"
-      CENVEM: 4,
-      // version made by
-      CENVER: 6,
-      // version needed to extract
-      CENFLG: 8,
-      // encrypt, decrypt flags
-      CENHOW: 10,
-      // compression method
-      CENTIM: 12,
-      // modification time (2 bytes time, 2 bytes date)
-      CENCRC: 16,
-      // uncompressed file crc-32 value
-      CENSIZ: 20,
-      // compressed size
-      CENLEN: 24,
-      // uncompressed size
-      CENNAM: 28,
-      // filename length
-      CENEXT: 30,
-      // extra field length
-      CENCOM: 32,
-      // file comment length
-      CENDSK: 34,
-      // volume number start
-      CENATT: 36,
-      // internal file attributes
-      CENATX: 38,
-      // external file attributes (host system dependent)
-      CENOFF: 42,
-      // LOC header offset
-      /* The entries in the end of central directory */
-      ENDHDR: 22,
-      // END header size
-      ENDSIG: 101010256,
-      // "PK\005\006"
-      ENDSUB: 8,
-      // number of entries on this disk
-      ENDTOT: 10,
-      // total number of entries
-      ENDSIZ: 12,
-      // central directory size in bytes
-      ENDOFF: 16,
-      // offset of first CEN header
-      ENDCOM: 20,
-      // zip file comment length
-      END64HDR: 20,
-      // zip64 END header size
-      END64SIG: 117853008,
-      // zip64 Locator signature, "PK\006\007"
-      END64START: 4,
-      // number of the disk with the start of the zip64
-      END64OFF: 8,
-      // relative offset of the zip64 end of central directory
-      END64NUMDISKS: 16,
-      // total number of disks
-      ZIP64SIG: 101075792,
-      // zip64 signature, "PK\006\006"
-      ZIP64HDR: 56,
-      // zip64 record minimum size
-      ZIP64LEAD: 12,
-      // leading bytes at the start of the record, not counted by the value stored in ZIP64SIZE
-      ZIP64SIZE: 4,
-      // zip64 size of the central directory record
-      ZIP64VEM: 12,
-      // zip64 version made by
-      ZIP64VER: 14,
-      // zip64 version needed to extract
-      ZIP64DSK: 16,
-      // zip64 number of this disk
-      ZIP64DSKDIR: 20,
-      // number of the disk with the start of the record directory
-      ZIP64SUB: 24,
-      // number of entries on this disk
-      ZIP64TOT: 32,
-      // total number of entries
-      ZIP64SIZB: 40,
-      // zip64 central directory size in bytes
-      ZIP64OFF: 48,
-      // offset of start of central directory with respect to the starting disk number
-      ZIP64EXTRA: 56,
-      // extensible data sector
-      /* Compression methods */
-      STORED: 0,
-      // no compression
-      SHRUNK: 1,
-      // shrunk
-      REDUCED1: 2,
-      // reduced with compression factor 1
-      REDUCED2: 3,
-      // reduced with compression factor 2
-      REDUCED3: 4,
-      // reduced with compression factor 3
-      REDUCED4: 5,
-      // reduced with compression factor 4
-      IMPLODED: 6,
-      // imploded
-      // 7 reserved for Tokenizing compression algorithm
-      DEFLATED: 8,
-      // deflated
-      ENHANCED_DEFLATED: 9,
-      // enhanced deflated
-      PKWARE: 10,
-      // PKWare DCL imploded
-      // 11 reserved by PKWARE
-      BZIP2: 12,
-      //  compressed using BZIP2
-      // 13 reserved by PKWARE
-      LZMA: 14,
-      // LZMA
-      // 15-17 reserved by PKWARE
-      IBM_TERSE: 18,
-      // compressed using IBM TERSE
-      IBM_LZ77: 19,
-      // IBM LZ77 z
-      AES_ENCRYPT: 99,
-      // WinZIP AES encryption method
-      /* General purpose bit flag */
-      // values can obtained with expression 2**bitnr
-      FLG_ENC: 1,
-      // Bit 0: encrypted file
-      FLG_COMP1: 2,
-      // Bit 1, compression option
-      FLG_COMP2: 4,
-      // Bit 2, compression option
-      FLG_DESC: 8,
-      // Bit 3, data descriptor
-      FLG_ENH: 16,
-      // Bit 4, enhanced deflating
-      FLG_PATCH: 32,
-      // Bit 5, indicates that the file is compressed patched data.
-      FLG_STR: 64,
-      // Bit 6, strong encryption (patented)
-      // Bits 7-10: Currently unused.
-      FLG_EFS: 2048,
-      // Bit 11: Language encoding flag (EFS)
-      // Bit 12: Reserved by PKWARE for enhanced compression.
-      // Bit 13: encrypted the Central Directory (patented).
-      // Bits 14-15: Reserved by PKWARE.
-      FLG_MSK: 4096,
-      // mask header values
-      /* Load type */
-      FILE: 2,
-      BUFFER: 1,
-      NONE: 0,
-      /* 4.5 Extensible data fields */
-      EF_ID: 0,
-      EF_SIZE: 2,
-      /* Header IDs */
-      ID_ZIP64: 1,
-      ID_AVINFO: 7,
-      ID_PFS: 8,
-      ID_OS2: 9,
-      ID_NTFS: 10,
-      ID_OPENVMS: 12,
-      ID_UNIX: 13,
-      ID_FORK: 14,
-      ID_PATCH: 15,
-      ID_X509_PKCS7: 20,
-      ID_X509_CERTID_F: 21,
-      ID_X509_CERTID_C: 22,
-      ID_STRONGENC: 23,
-      ID_RECORD_MGT: 24,
-      ID_X509_PKCS7_RL: 25,
-      ID_IBM1: 101,
-      ID_IBM2: 102,
-      ID_POSZIP: 18064,
-      EF_ZIP64_OR_32: 4294967295,
-      EF_ZIP64_OR_16: 65535,
-      EF_ZIP64_SUNCOMP: 0,
-      EF_ZIP64_SCOMP: 8,
-      EF_ZIP64_RHO: 16,
-      EF_ZIP64_DSN: 24
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/errors.js
-var require_errors3 = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/errors.js"(exports2) {
-    var errors = {
-      /* Header error messages */
-      INVALID_LOC: "Invalid LOC header (bad signature)",
-      INVALID_CEN: "Invalid CEN header (bad signature)",
-      INVALID_END: "Invalid END header (bad signature)",
-      /* Descriptor */
-      DESCRIPTOR_NOT_EXIST: "No descriptor present",
-      DESCRIPTOR_UNKNOWN: "Unknown descriptor format",
-      DESCRIPTOR_FAULTY: "Descriptor data is malformed",
-      /* ZipEntry error messages*/
-      NO_DATA: "Nothing to decompress",
-      BAD_CRC: "CRC32 checksum failed {0}",
-      MAX_OUTPUT_EXCEEDED: "Decompressed data exceeds the declared uncompressed size",
-      FILE_IN_THE_WAY: "There is a file in the way: {0}",
-      UNKNOWN_METHOD: "Invalid/unsupported compression method",
-      /* Inflater error messages */
-      AVAIL_DATA: "inflate::Available inflate data did not terminate",
-      INVALID_DISTANCE: "inflate::Invalid literal/length or distance code in fixed or dynamic block",
-      TO_MANY_CODES: "inflate::Dynamic block code description: too many length or distance codes",
-      INVALID_REPEAT_LEN: "inflate::Dynamic block code description: repeat more than specified lengths",
-      INVALID_REPEAT_FIRST: "inflate::Dynamic block code description: repeat lengths with no first length",
-      INCOMPLETE_CODES: "inflate::Dynamic block code description: code lengths codes incomplete",
-      INVALID_DYN_DISTANCE: "inflate::Dynamic block code description: invalid distance code lengths",
-      INVALID_CODES_LEN: "inflate::Dynamic block code description: invalid literal/length code lengths",
-      INVALID_STORE_BLOCK: "inflate::Stored block length did not match one's complement",
-      INVALID_BLOCK_TYPE: "inflate::Invalid block type (type == 3)",
-      /* ADM-ZIP error messages */
-      CANT_EXTRACT_FILE: "Could not extract the file",
-      CANT_OVERRIDE: "Target file already exists",
-      DISK_ENTRY_TOO_LARGE: "Number of disk entries is too large",
-      NO_ZIP: "No zip file was loaded",
-      NO_ENTRY: "Entry doesn't exist",
-      DUPLICATE_ENTRY: "Duplicate entry name {0}",
-      DIRECTORY_CONTENT_ERROR: "A directory cannot have content",
-      FILE_NOT_FOUND: 'File not found: "{0}"',
-      NOT_IMPLEMENTED: "Not implemented",
-      INVALID_FILENAME: "Invalid filename",
-      INVALID_FORMAT: "Invalid or unsupported zip format. No END header found",
-      ZIP64_VALUE_TOO_LARGE: "Zip64 value exceeds the maximum safe integer",
-      INVALID_PASS_PARAM: "Incompatible password parameter",
-      WRONG_PASSWORD: "Wrong Password",
-      /* ADM-ZIP */
-      COMMENT_TOO_LONG: "Comment is too long",
-      // Comment can be max 65535 bytes long (NOTE: some non-US characters may take more space)
-      EXTRA_FIELD_PARSE_ERROR: "Extra field parsing error"
-    };
-    function E(message) {
-      return function(...args) {
-        if (args.length) {
-          message = message.replace(/\{(\d)\}/g, (_, n3) => args[n3] || "");
-        }
-        return new Error("ADM-ZIP: " + message);
-      };
-    }
-    for (const msg of Object.keys(errors)) {
-      exports2[msg] = E(errors[msg]);
-    }
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/utils.js
-var require_utils4 = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/utils.js"(exports2, module2) {
-    var fsystem = require("fs");
-    var pth = require("path");
-    var Constants = require_constants6();
-    var Errors = require_errors3();
-    var isWin = typeof process === "object" && "win32" === process.platform;
-    var is_Obj = (obj) => typeof obj === "object" && obj !== null;
-    var crcTable = new Uint32Array(256).map((t, c5) => {
-      for (let k5 = 0; k5 < 8; k5++) {
-        if ((c5 & 1) !== 0) {
-          c5 = 3988292384 ^ c5 >>> 1;
-        } else {
-          c5 >>>= 1;
-        }
-      }
-      return c5 >>> 0;
-    });
-    function Utils2(opts) {
-      this.sep = pth.sep;
-      this.fs = fsystem;
-      if (is_Obj(opts)) {
-        if (is_Obj(opts.fs) && typeof opts.fs.statSync === "function") {
-          this.fs = opts.fs;
-        }
-      }
-    }
-    module2.exports = Utils2;
-    Utils2.prototype.makeDir = function(folder) {
-      const self2 = this;
-      function mkdirSync(fpath) {
-        let resolvedPath2 = fpath.split(self2.sep)[0];
-        fpath.split(self2.sep).forEach(function(name) {
-          if (!name || name.substr(-1, 1) === ":") return;
-          resolvedPath2 += self2.sep + name;
-          var stat2;
-          try {
-            stat2 = self2.fs.statSync(resolvedPath2);
-          } catch (e5) {
-            if (e5.message && e5.message.startsWith("ENOENT")) {
-              self2.fs.mkdirSync(resolvedPath2);
-            } else {
-              throw e5;
-            }
-          }
-          if (stat2 && stat2.isFile()) throw Errors.FILE_IN_THE_WAY(`"${resolvedPath2}"`);
-        });
-      }
-      mkdirSync(folder);
-    };
-    Utils2.prototype.writeFileTo = function(path, content, overwrite, attr) {
-      const self2 = this;
-      if (self2.fs.existsSync(path)) {
-        if (!overwrite) return false;
-        var stat2 = self2.fs.statSync(path);
-        if (stat2.isDirectory()) {
-          return false;
-        }
-      }
-      var folder = pth.dirname(path);
-      if (!self2.fs.existsSync(folder)) {
-        self2.makeDir(folder);
-      }
-      var fd;
-      try {
-        fd = self2.fs.openSync(path, "w", 438);
-      } catch (e5) {
-        self2.fs.chmodSync(path, 438);
-        fd = self2.fs.openSync(path, "w", 438);
-      }
-      if (fd) {
-        try {
-          self2.fs.writeSync(fd, content, 0, content.length, 0);
-        } finally {
-          self2.fs.closeSync(fd);
-        }
-      }
-      self2.fs.chmodSync(path, attr || 438);
-      return true;
-    };
-    Utils2.prototype.writeFileToAsync = function(path, content, overwrite, attr, callback) {
-      if (typeof attr === "function") {
-        callback = attr;
-        attr = void 0;
-      }
-      const self2 = this;
-      self2.fs.exists(path, function(exist) {
-        if (exist && !overwrite) return callback(false);
-        self2.fs.stat(path, function(err, stat2) {
-          if (exist && stat2 && stat2.isDirectory()) {
-            return callback(false);
-          }
-          var folder = pth.dirname(path);
-          self2.fs.exists(folder, function(exists2) {
-            if (!exists2) {
-              try {
-                self2.makeDir(folder);
-              } catch (e5) {
-                return callback(false);
-              }
-            }
-            const writeToFd = function(fd) {
-              self2.fs.write(fd, content, 0, content.length, 0, function(writeErr) {
-                self2.fs.close(fd, function() {
-                  if (writeErr) return callback(false);
-                  self2.fs.chmod(path, attr || 438, function() {
-                    callback(true);
-                  });
-                });
-              });
-            };
-            self2.fs.open(path, "w", 438, function(err2, fd) {
-              if (err2) {
-                self2.fs.chmod(path, 438, function() {
-                  self2.fs.open(path, "w", 438, function(retryErr, fd2) {
-                    if (retryErr || !fd2) return callback(false);
-                    writeToFd(fd2);
-                  });
-                });
-              } else if (fd) {
-                writeToFd(fd);
-              } else {
-                callback(false);
-              }
-            });
-          });
-        });
-      });
-    };
-    Utils2.prototype.assertPathSafe = function(root5, target) {
-      const self2 = this;
-      if (typeof self2.fs.lstatSync !== "function") return;
-      const resolvedRoot = pth.resolve(root5);
-      const resolvedTarget = pth.resolve(target);
-      if (resolvedTarget === resolvedRoot) return;
-      const rel = pth.relative(resolvedRoot, resolvedTarget);
-      if (!rel || rel === ".." || rel.startsWith(".." + pth.sep) || pth.isAbsolute(rel)) return;
-      let cur = resolvedRoot;
-      for (const part of rel.split(pth.sep)) {
-        if (!part || part === ".") continue;
-        cur = pth.join(cur, part);
-        let stat2;
-        try {
-          stat2 = self2.fs.lstatSync(cur);
-        } catch (e5) {
-          break;
-        }
-        if (stat2.isSymbolicLink()) throw Errors.FILE_IN_THE_WAY(`"${cur}"`);
-      }
-    };
-    Utils2.prototype.findFiles = function(path) {
-      const self2 = this;
-      const canLstat = typeof self2.fs.lstatSync === "function";
-      const rootReal = self2.fs.realpathSync(path);
-      function escapesRoot(p3) {
-        if (!canLstat) return false;
-        if (!self2.fs.lstatSync(p3).isSymbolicLink()) return false;
-        let real;
-        try {
-          real = self2.fs.realpathSync(p3);
-        } catch (e5) {
-          return true;
-        }
-        return !(real === rootReal || real.startsWith(rootReal + pth.sep));
-      }
-      function findSync(dir, pattern, recursive, visited) {
-        if (typeof pattern === "boolean") {
-          recursive = pattern;
-          pattern = void 0;
-        }
-        let files = [];
-        self2.fs.readdirSync(dir).forEach(function(file) {
-          const path2 = pth.join(dir, file);
-          if (escapesRoot(path2)) return;
-          const stat2 = self2.fs.statSync(path2);
-          if (!pattern || pattern.test(path2)) {
-            files.push(pth.normalize(path2) + (stat2.isDirectory() ? self2.sep : ""));
-          }
-          if (stat2.isDirectory() && recursive) {
-            const realDir = self2.fs.realpathSync(path2);
-            if (!visited.has(realDir)) {
-              visited.add(realDir);
-              files = files.concat(findSync(path2, pattern, recursive, visited));
-            }
-          }
-        });
-        return files;
-      }
-      return findSync(path, void 0, true, /* @__PURE__ */ new Set([rootReal]));
-    };
-    Utils2.prototype.findFilesAsync = function(dir, cb) {
-      const self2 = this;
-      const results = [];
-      let finished = false;
-      const finish = function(err) {
-        if (finished) return;
-        finished = true;
-        cb(err, err ? void 0 : results);
-      };
-      const canLstat = typeof self2.fs.lstat === "function";
-      let rootReal = null;
-      const escapesRoot = function(file, cb2) {
-        if (!canLstat) return cb2(null, false);
-        self2.fs.lstat(file, function(err, lst) {
-          if (err) return cb2(err);
-          if (!lst || !lst.isSymbolicLink()) return cb2(null, false);
-          self2.fs.realpath(file, function(err2, real) {
-            if (err2) return cb2(null, true);
-            cb2(null, !(real === rootReal || real.startsWith(rootReal + pth.sep)));
-          });
-        });
-      };
-      const walk = function(dir2, visited, done) {
-        self2.fs.readdir(dir2, function(err, list2) {
-          if (err) return done(err);
-          let pending = list2.length;
-          if (!pending) return done();
-          list2.forEach(function(name) {
-            const file = pth.join(dir2, name);
-            escapesRoot(file, function(err2, escapes) {
-              if (err2) return done(err2);
-              if (escapes) {
-                if (!--pending) done();
-                return;
-              }
-              self2.fs.stat(file, function(err3, stat2) {
-                if (err3) return done(err3);
-                if (!stat2) {
-                  if (!--pending) done();
-                  return;
-                }
-                results.push(pth.normalize(file) + (stat2.isDirectory() ? self2.sep : ""));
-                if (!stat2.isDirectory()) {
-                  if (!--pending) done();
-                  return;
-                }
-                self2.fs.realpath(file, function(err4, realDir) {
-                  if (err4) return done(err4);
-                  if (visited.has(realDir)) {
-                    if (!--pending) done();
-                    return;
-                  }
-                  visited.add(realDir);
-                  walk(file, visited, function(err5) {
-                    if (err5) return done(err5);
-                    if (!--pending) done();
-                  });
-                });
-              });
-            });
-          });
-        });
-      };
-      self2.fs.realpath(dir, function(err, realDir) {
-        if (err) return finish(err);
-        rootReal = realDir;
-        walk(dir, /* @__PURE__ */ new Set([realDir]), finish);
-      });
-    };
-    Utils2.prototype.getAttributes = function() {
-    };
-    Utils2.prototype.setAttributes = function() {
-    };
-    Utils2.crc32update = function(crc, byte) {
-      return crcTable[(crc ^ byte) & 255] ^ crc >>> 8;
-    };
-    Utils2.crc32 = function(buf2) {
-      if (typeof buf2 === "string") {
-        buf2 = Buffer.from(buf2, "utf8");
-      }
-      let len = buf2.length;
-      let crc = ~0;
-      for (let off = 0; off < len; ) crc = Utils2.crc32update(crc, buf2[off++]);
-      return ~crc >>> 0;
-    };
-    Utils2.methodToString = function(method) {
-      switch (method) {
-        case Constants.STORED:
-          return "STORED (" + method + ")";
-        case Constants.DEFLATED:
-          return "DEFLATED (" + method + ")";
-        default:
-          return "UNSUPPORTED (" + method + ")";
-      }
-    };
-    Utils2.canonical = function(path) {
-      if (!path) return "";
-      const safeSuffix = pth.posix.normalize("/" + path.split("\\").join("/"));
-      return pth.join(".", safeSuffix);
-    };
-    Utils2.zipnamefix = function(path) {
-      if (!path) return "";
-      const safeSuffix = pth.posix.normalize("/" + path.split("\\").join("/"));
-      return pth.posix.join(".", safeSuffix);
-    };
-    Utils2.findLast = function(arr, callback) {
-      if (!Array.isArray(arr)) throw new TypeError("arr is not array");
-      const len = arr.length >>> 0;
-      for (let i5 = len - 1; i5 >= 0; i5--) {
-        if (callback(arr[i5], i5, arr)) {
-          return arr[i5];
-        }
-      }
-      return void 0;
-    };
-    Utils2.sanitize = function(prefix, name) {
-      prefix = pth.resolve(pth.normalize(prefix));
-      var parts = name.split("/");
-      for (var i5 = 0, l3 = parts.length; i5 < l3; i5++) {
-        var path = pth.normalize(pth.join(prefix, parts.slice(i5, l3).join(pth.sep)));
-        if (path === prefix || path.startsWith(prefix + pth.sep)) {
-          return path;
-        }
-      }
-      return pth.normalize(pth.join(prefix, pth.basename(name)));
-    };
-    Utils2.toBuffer = function toBuffer2(input, encoder2) {
-      if (Buffer.isBuffer(input)) {
-        return input;
-      } else if (input instanceof Uint8Array) {
-        return Buffer.from(input);
-      } else {
-        return typeof input === "string" ? encoder2(input) : Buffer.alloc(0);
-      }
-    };
-    Utils2.readBigUInt64LE = function(buffer, index) {
-      const lo = buffer.readUInt32LE(index);
-      const hi = buffer.readUInt32LE(index + 4);
-      const value = hi * 4294967296 + lo;
-      if (value > Number.MAX_SAFE_INTEGER) {
-        throw Errors.ZIP64_VALUE_TOO_LARGE();
-      }
-      return value;
-    };
-    Utils2.writeBigUInt64LE = function(buffer, value, index) {
-      const lo = value >>> 0;
-      const hi = Math.floor(value / 4294967296) >>> 0;
-      buffer.writeUInt32LE(lo, index);
-      buffer.writeUInt32LE(hi, index + 4);
-    };
-    Utils2.fromDOS2Date = function(val) {
-      return new Date((val >> 25 & 127) + 1980, Math.max((val >> 21 & 15) - 1, 0), Math.max(val >> 16 & 31, 1), val >> 11 & 31, val >> 5 & 63, (val & 31) << 1);
-    };
-    Utils2.fromDate2DOS = function(val) {
-      let date2 = 0;
-      let time2 = 0;
-      if (val.getFullYear() > 1979) {
-        date2 = (val.getFullYear() - 1980 & 127) << 9 | val.getMonth() + 1 << 5 | val.getDate();
-        time2 = val.getHours() << 11 | val.getMinutes() << 5 | val.getSeconds() >> 1;
-      }
-      return date2 << 16 | time2;
-    };
-    Utils2.isWin = isWin;
-    Utils2.crcTable = crcTable;
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/fattr.js
-var require_fattr = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/fattr.js"(exports2, module2) {
-    var pth = require("path");
-    module2.exports = function(path, { fs: fs4 }) {
-      var _path = path || "", _obj = newAttr(), _stat = null;
-      function newAttr() {
-        return {
-          directory: false,
-          readonly: false,
-          hidden: false,
-          executable: false,
-          mtime: 0,
-          atime: 0
-        };
-      }
-      if (_path && fs4.existsSync(_path)) {
-        _stat = fs4.statSync(_path);
-        _obj.directory = _stat.isDirectory();
-        _obj.mtime = _stat.mtime;
-        _obj.atime = _stat.atime;
-        _obj.executable = (73 & _stat.mode) !== 0;
-        _obj.readonly = (128 & _stat.mode) === 0;
-        _obj.hidden = pth.basename(_path)[0] === ".";
-      } else {
-        console.warn("Invalid path: " + _path);
-      }
-      return {
-        get directory() {
-          return _obj.directory;
-        },
-        get readOnly() {
-          return _obj.readonly;
-        },
-        get hidden() {
-          return _obj.hidden;
-        },
-        get mtime() {
-          return _obj.mtime;
-        },
-        get atime() {
-          return _obj.atime;
-        },
-        get executable() {
-          return _obj.executable;
-        },
-        decodeAttributes: function() {
-        },
-        encodeAttributes: function() {
-        },
-        toJSON: function() {
-          return {
-            path: _path,
-            isDirectory: _obj.directory,
-            isReadOnly: _obj.readonly,
-            isHidden: _obj.hidden,
-            isExecutable: _obj.executable,
-            mTime: _obj.mtime,
-            aTime: _obj.atime
-          };
-        },
-        toString: function() {
-          return JSON.stringify(this.toJSON(), null, "	");
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/decoder.js
-var require_decoder = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/decoder.js"(exports2, module2) {
-    module2.exports = {
-      efs: true,
-      encode: (data) => Buffer.from(data, "utf8"),
-      decode: (data) => data.toString("utf8")
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/index.js
-var require_util9 = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/util/index.js"(exports2, module2) {
-    module2.exports = require_utils4();
-    module2.exports.Constants = require_constants6();
-    module2.exports.Errors = require_errors3();
-    module2.exports.FileAttr = require_fattr();
-    module2.exports.decoder = require_decoder();
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/entryHeader.js
-var require_entryHeader = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/entryHeader.js"(exports2, module2) {
-    var Utils2 = require_util9();
-    var Constants = Utils2.Constants;
-    module2.exports = function() {
-      var _verMade = 20, _version = 10, _flags = 0, _method = 0, _time = 0, _crc = 0, _compressedSize = 0, _size = 0, _fnameLen = 0, _extraLen = 0, _comLen = 0, _diskStart = 0, _inattr = 0, _attr = 0, _offset = 0;
-      _verMade |= Utils2.isWin ? 2560 : 768;
-      _flags |= Constants.FLG_EFS;
-      const _localHeader = {
-        extraLen: 0
-      };
-      const uint32 = (val) => Math.max(0, val) >>> 0;
-      const uint16 = (val) => Math.max(0, val) & 65535;
-      const uint8 = (val) => Math.max(0, val) & 255;
-      _time = Utils2.fromDate2DOS(/* @__PURE__ */ new Date());
-      return {
-        get made() {
-          return _verMade;
-        },
-        set made(val) {
-          _verMade = val;
-        },
-        get version() {
-          return _version;
-        },
-        set version(val) {
-          _version = val;
-        },
-        get flags() {
-          return _flags;
-        },
-        set flags(val) {
-          _flags = val;
-        },
-        get flags_efs() {
-          return (_flags & Constants.FLG_EFS) > 0;
-        },
-        set flags_efs(val) {
-          if (val) {
-            _flags |= Constants.FLG_EFS;
-          } else {
-            _flags &= ~Constants.FLG_EFS;
-          }
-        },
-        get flags_desc() {
-          return (_flags & Constants.FLG_DESC) > 0;
-        },
-        set flags_desc(val) {
-          if (val) {
-            _flags |= Constants.FLG_DESC;
-          } else {
-            _flags &= ~Constants.FLG_DESC;
-          }
-        },
-        get method() {
-          return _method;
-        },
-        set method(val) {
-          switch (val) {
-            case Constants.STORED:
-              this.version = 10;
-              break;
-            case Constants.DEFLATED:
-            default:
-              this.version = 20;
-          }
-          _method = val;
-        },
-        get time() {
-          return Utils2.fromDOS2Date(this.timeval);
-        },
-        set time(val) {
-          val = new Date(val);
-          this.timeval = Utils2.fromDate2DOS(val);
-        },
-        get timeval() {
-          return _time;
-        },
-        set timeval(val) {
-          _time = uint32(val);
-        },
-        get timeHighByte() {
-          return uint8(_time >>> 8);
-        },
-        get crc() {
-          return _crc;
-        },
-        set crc(val) {
-          _crc = uint32(val);
-        },
-        get compressedSize() {
-          return _compressedSize;
-        },
-        set compressedSize(val) {
-          _compressedSize = uint32(val);
-        },
-        get size() {
-          return _size;
-        },
-        set size(val) {
-          _size = uint32(val);
-        },
-        get fileNameLength() {
-          return _fnameLen;
-        },
-        set fileNameLength(val) {
-          _fnameLen = val;
-        },
-        get extraLength() {
-          return _extraLen;
-        },
-        set extraLength(val) {
-          _extraLen = val;
-        },
-        get extraLocalLength() {
-          return _localHeader.extraLen;
-        },
-        set extraLocalLength(val) {
-          _localHeader.extraLen = val;
-        },
-        get commentLength() {
-          return _comLen;
-        },
-        set commentLength(val) {
-          _comLen = val;
-        },
-        get diskNumStart() {
-          return _diskStart;
-        },
-        set diskNumStart(val) {
-          _diskStart = uint32(val);
-        },
-        get inAttr() {
-          return _inattr;
-        },
-        set inAttr(val) {
-          _inattr = uint32(val);
-        },
-        get attr() {
-          return _attr;
-        },
-        set attr(val) {
-          _attr = uint32(val);
-        },
-        // get Unix file permissions
-        get fileAttr() {
-          return (_attr || 0) >> 16 & 511;
-        },
-        get offset() {
-          return _offset;
-        },
-        set offset(val) {
-          _offset = uint32(val);
-        },
-        get encrypted() {
-          return (_flags & Constants.FLG_ENC) === Constants.FLG_ENC;
-        },
-        get centralHeaderSize() {
-          return Constants.CENHDR + _fnameLen + _extraLen + _comLen;
-        },
-        get realDataOffset() {
-          return _offset + Constants.LOCHDR + _localHeader.fnameLen + _localHeader.extraLen;
-        },
-        get localHeader() {
-          return _localHeader;
-        },
-        loadLocalHeaderFromBinary: function(input) {
-          if (_offset < 0 || _offset + Constants.LOCHDR > input.length) {
-            throw Utils2.Errors.INVALID_LOC();
-          }
-          var data = input.slice(_offset, _offset + Constants.LOCHDR);
-          if (data.readUInt32LE(0) !== Constants.LOCSIG) {
-            throw Utils2.Errors.INVALID_LOC();
-          }
-          _localHeader.version = data.readUInt16LE(Constants.LOCVER);
-          _localHeader.flags = data.readUInt16LE(Constants.LOCFLG);
-          _localHeader.flags_desc = (_localHeader.flags & Constants.FLG_DESC) > 0;
-          _localHeader.method = data.readUInt16LE(Constants.LOCHOW);
-          _localHeader.time = data.readUInt32LE(Constants.LOCTIM);
-          _localHeader.crc = data.readUInt32LE(Constants.LOCCRC);
-          _localHeader.compressedSize = data.readUInt32LE(Constants.LOCSIZ);
-          _localHeader.size = data.readUInt32LE(Constants.LOCLEN);
-          _localHeader.fnameLen = data.readUInt16LE(Constants.LOCNAM);
-          _localHeader.extraLen = data.readUInt16LE(Constants.LOCEXT);
-          const extraStart = _offset + Constants.LOCHDR + _localHeader.fnameLen;
-          const extraEnd = extraStart + _localHeader.extraLen;
-          return input.slice(extraStart, extraEnd);
-        },
-        loadFromBinary: function(data) {
-          if (data.length !== Constants.CENHDR || data.readUInt32LE(0) !== Constants.CENSIG) {
-            throw Utils2.Errors.INVALID_CEN();
-          }
-          _verMade = data.readUInt16LE(Constants.CENVEM);
-          _version = data.readUInt16LE(Constants.CENVER);
-          _flags = data.readUInt16LE(Constants.CENFLG);
-          _method = data.readUInt16LE(Constants.CENHOW);
-          _time = data.readUInt32LE(Constants.CENTIM);
-          _crc = data.readUInt32LE(Constants.CENCRC);
-          _compressedSize = data.readUInt32LE(Constants.CENSIZ);
-          _size = data.readUInt32LE(Constants.CENLEN);
-          _fnameLen = data.readUInt16LE(Constants.CENNAM);
-          _extraLen = data.readUInt16LE(Constants.CENEXT);
-          _comLen = data.readUInt16LE(Constants.CENCOM);
-          _diskStart = data.readUInt16LE(Constants.CENDSK);
-          _inattr = data.readUInt16LE(Constants.CENATT);
-          _attr = data.readUInt32LE(Constants.CENATX);
-          _offset = data.readUInt32LE(Constants.CENOFF);
-        },
-        localHeaderToBinary: function() {
-          var data = Buffer.alloc(Constants.LOCHDR);
-          data.writeUInt32LE(Constants.LOCSIG, 0);
-          data.writeUInt16LE(_version, Constants.LOCVER);
-          data.writeUInt16LE(_flags & ~Constants.FLG_DESC, Constants.LOCFLG);
-          data.writeUInt16LE(_method, Constants.LOCHOW);
-          data.writeUInt32LE(_time, Constants.LOCTIM);
-          data.writeUInt32LE(_crc, Constants.LOCCRC);
-          data.writeUInt32LE(_compressedSize, Constants.LOCSIZ);
-          data.writeUInt32LE(_size, Constants.LOCLEN);
-          data.writeUInt16LE(_fnameLen, Constants.LOCNAM);
-          data.writeUInt16LE(_localHeader.extraLen, Constants.LOCEXT);
-          return data;
-        },
-        centralHeaderToBinary: function() {
-          var data = Buffer.alloc(Constants.CENHDR + _fnameLen + _extraLen + _comLen);
-          data.writeUInt32LE(Constants.CENSIG, 0);
-          data.writeUInt16LE(_verMade, Constants.CENVEM);
-          data.writeUInt16LE(_version, Constants.CENVER);
-          data.writeUInt16LE(_flags & ~Constants.FLG_DESC, Constants.CENFLG);
-          data.writeUInt16LE(_method, Constants.CENHOW);
-          data.writeUInt32LE(_time, Constants.CENTIM);
-          data.writeUInt32LE(_crc, Constants.CENCRC);
-          data.writeUInt32LE(_compressedSize, Constants.CENSIZ);
-          data.writeUInt32LE(_size, Constants.CENLEN);
-          data.writeUInt16LE(_fnameLen, Constants.CENNAM);
-          data.writeUInt16LE(_extraLen, Constants.CENEXT);
-          data.writeUInt16LE(_comLen, Constants.CENCOM);
-          data.writeUInt16LE(_diskStart, Constants.CENDSK);
-          data.writeUInt16LE(_inattr, Constants.CENATT);
-          data.writeUInt32LE(_attr, Constants.CENATX);
-          data.writeUInt32LE(_offset, Constants.CENOFF);
-          return data;
-        },
-        toJSON: function() {
-          const bytes = function(nr) {
-            return nr + " bytes";
-          };
-          return {
-            made: _verMade,
-            version: _version,
-            flags: _flags,
-            method: Utils2.methodToString(_method),
-            time: this.time,
-            crc: "0x" + _crc.toString(16).toUpperCase(),
-            compressedSize: bytes(_compressedSize),
-            size: bytes(_size),
-            fileNameLength: bytes(_fnameLen),
-            extraLength: bytes(_extraLen),
-            commentLength: bytes(_comLen),
-            diskNumStart: _diskStart,
-            inAttr: _inattr,
-            attr: _attr,
-            offset: _offset,
-            centralHeaderSize: bytes(Constants.CENHDR + _fnameLen + _extraLen + _comLen)
-          };
-        },
-        toString: function() {
-          return JSON.stringify(this.toJSON(), null, "	");
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/mainHeader.js
-var require_mainHeader = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/mainHeader.js"(exports2, module2) {
-    var Utils2 = require_util9();
-    var Constants = Utils2.Constants;
-    module2.exports = function() {
-      var _volumeEntries = 0, _totalEntries = 0, _size = 0, _offset = 0, _commentLength = 0;
-      const needsZip64 = () => _volumeEntries > Constants.EF_ZIP64_OR_16 || _totalEntries > Constants.EF_ZIP64_OR_16 || _size > Constants.EF_ZIP64_OR_32 || _offset > Constants.EF_ZIP64_OR_32;
-      return {
-        get diskEntries() {
-          return _volumeEntries;
-        },
-        set diskEntries(val) {
-          _volumeEntries = _totalEntries = val;
-        },
-        get totalEntries() {
-          return _totalEntries;
-        },
-        set totalEntries(val) {
-          _totalEntries = _volumeEntries = val;
-        },
-        get size() {
-          return _size;
-        },
-        set size(val) {
-          _size = val;
-        },
-        get offset() {
-          return _offset;
-        },
-        set offset(val) {
-          _offset = val;
-        },
-        get commentLength() {
-          return _commentLength;
-        },
-        set commentLength(val) {
-          _commentLength = val;
-        },
-        get mainHeaderSize() {
-          return (needsZip64() ? Constants.ZIP64HDR + Constants.END64HDR : 0) + Constants.ENDHDR + _commentLength;
-        },
-        loadFromBinary: function(data) {
-          if ((data.length !== Constants.ENDHDR || data.readUInt32LE(0) !== Constants.ENDSIG) && (data.length < Constants.ZIP64HDR || data.readUInt32LE(0) !== Constants.ZIP64SIG)) {
-            throw Utils2.Errors.INVALID_END();
-          }
-          if (data.readUInt32LE(0) === Constants.ENDSIG) {
-            _volumeEntries = data.readUInt16LE(Constants.ENDSUB);
-            _totalEntries = data.readUInt16LE(Constants.ENDTOT);
-            _size = data.readUInt32LE(Constants.ENDSIZ);
-            _offset = data.readUInt32LE(Constants.ENDOFF);
-            _commentLength = data.readUInt16LE(Constants.ENDCOM);
-          } else {
-            _volumeEntries = Utils2.readBigUInt64LE(data, Constants.ZIP64SUB);
-            _totalEntries = Utils2.readBigUInt64LE(data, Constants.ZIP64TOT);
-            _size = Utils2.readBigUInt64LE(data, Constants.ZIP64SIZB);
-            _offset = Utils2.readBigUInt64LE(data, Constants.ZIP64OFF);
-            _commentLength = 0;
-          }
-        },
-        toBinary: function() {
-          if (!needsZip64()) {
-            var b5 = Buffer.alloc(Constants.ENDHDR + _commentLength);
-            b5.writeUInt32LE(Constants.ENDSIG, 0);
-            b5.writeUInt32LE(0, 4);
-            b5.writeUInt16LE(_volumeEntries, Constants.ENDSUB);
-            b5.writeUInt16LE(_totalEntries, Constants.ENDTOT);
-            b5.writeUInt32LE(_size, Constants.ENDSIZ);
-            b5.writeUInt32LE(_offset, Constants.ENDOFF);
-            b5.writeUInt16LE(_commentLength, Constants.ENDCOM);
-            b5.fill(" ", Constants.ENDHDR);
-            return b5;
-          }
-          var b5 = Buffer.alloc(this.mainHeaderSize);
-          let offset = 0;
-          b5.writeUInt32LE(Constants.ZIP64SIG, offset);
-          Utils2.writeBigUInt64LE(b5, Constants.ZIP64HDR - Constants.ZIP64LEAD, offset + Constants.ZIP64SIZE);
-          b5.writeUInt16LE(45, offset + Constants.ZIP64VEM);
-          b5.writeUInt16LE(45, offset + Constants.ZIP64VER);
-          b5.writeUInt32LE(0, offset + Constants.ZIP64DSK);
-          b5.writeUInt32LE(0, offset + Constants.ZIP64DSKDIR);
-          Utils2.writeBigUInt64LE(b5, _volumeEntries, offset + Constants.ZIP64SUB);
-          Utils2.writeBigUInt64LE(b5, _totalEntries, offset + Constants.ZIP64TOT);
-          Utils2.writeBigUInt64LE(b5, _size, offset + Constants.ZIP64SIZB);
-          Utils2.writeBigUInt64LE(b5, _offset, offset + Constants.ZIP64OFF);
-          const zip64EndOffset = _offset + _size;
-          offset += Constants.ZIP64HDR;
-          b5.writeUInt32LE(Constants.END64SIG, offset);
-          b5.writeUInt32LE(0, offset + Constants.END64START);
-          Utils2.writeBigUInt64LE(b5, zip64EndOffset, offset + Constants.END64OFF);
-          b5.writeUInt32LE(1, offset + Constants.END64NUMDISKS);
-          offset += Constants.END64HDR;
-          b5.writeUInt32LE(Constants.ENDSIG, offset);
-          b5.writeUInt32LE(0, offset + 4);
-          b5.writeUInt16LE(Math.min(_volumeEntries, Constants.EF_ZIP64_OR_16), offset + Constants.ENDSUB);
-          b5.writeUInt16LE(Math.min(_totalEntries, Constants.EF_ZIP64_OR_16), offset + Constants.ENDTOT);
-          b5.writeUInt32LE(Math.min(_size, Constants.EF_ZIP64_OR_32), offset + Constants.ENDSIZ);
-          b5.writeUInt32LE(Math.min(_offset, Constants.EF_ZIP64_OR_32), offset + Constants.ENDOFF);
-          b5.writeUInt16LE(_commentLength, offset + Constants.ENDCOM);
-          b5.fill(" ", offset + Constants.ENDHDR);
-          return b5;
-        },
-        toJSON: function() {
-          const offset = function(nr, len) {
-            let offs = nr.toString(16).toUpperCase();
-            while (offs.length < len) offs = "0" + offs;
-            return "0x" + offs;
-          };
-          return {
-            diskEntries: _volumeEntries,
-            totalEntries: _totalEntries,
-            size: _size + " bytes",
-            offset: offset(_offset, 4),
-            commentLength: _commentLength
-          };
-        },
-        toString: function() {
-          return JSON.stringify(this.toJSON(), null, "	");
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/index.js
-var require_headers2 = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/headers/index.js"(exports2) {
-    exports2.EntryHeader = require_entryHeader();
-    exports2.MainHeader = require_mainHeader();
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/deflater.js
-var require_deflater = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/deflater.js"(exports2, module2) {
-    module2.exports = function(inbuf) {
-      var zlib2 = require("zlib");
-      var opts = { chunkSize: (parseInt(inbuf.length / 1024) + 1) * 1024 };
-      return {
-        deflate: function() {
-          return zlib2.deflateRawSync(inbuf, opts);
-        },
-        deflateAsync: function(callback) {
-          var tmp = zlib2.createDeflateRaw(opts), parts = [], total = 0;
-          tmp.on("data", function(data) {
-            parts.push(data);
-            total += data.length;
-          });
-          tmp.on("end", function() {
-            var buf2 = Buffer.alloc(total), written = 0;
-            buf2.fill(0);
-            for (var i5 = 0; i5 < parts.length; i5++) {
-              var part = parts[i5];
-              part.copy(buf2, written);
-              written += part.length;
-            }
-            callback && callback(buf2);
-          });
-          tmp.end(inbuf);
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/inflater.js
-var require_inflater = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/inflater.js"(exports2, module2) {
-    var version = +(process?.versions?.node ?? "").split(".")[0] || 0;
-    var Errors = require_errors3();
-    module2.exports = function(inbuf, expectedLength) {
-      var zlib2 = require("zlib");
-      const maxOutputLength = expectedLength > 0 ? expectedLength : 1;
-      const option = version >= 15 ? { maxOutputLength } : {};
-      return {
-        inflate: function() {
-          return zlib2.inflateRawSync(inbuf, option);
-        },
-        inflateAsync: function(callback) {
-          var tmp = zlib2.createInflateRaw(option), parts = [], total = 0, done = false;
-          const fail = function(err) {
-            if (done) return;
-            done = true;
-            tmp.destroy();
-            callback && callback(Buffer.alloc(0), err);
-          };
-          tmp.on("error", function(err) {
-            fail(err);
-          });
-          tmp.on("data", function(data) {
-            if (done) return;
-            total += data.length;
-            if (total > maxOutputLength) {
-              return fail(Errors.MAX_OUTPUT_EXCEEDED());
-            }
-            parts.push(data);
-          });
-          tmp.on("end", function() {
-            if (done) return;
-            done = true;
-            var buf2 = Buffer.alloc(total), written = 0;
-            buf2.fill(0);
-            for (var i5 = 0; i5 < parts.length; i5++) {
-              var part = parts[i5];
-              part.copy(buf2, written);
-              written += part.length;
-            }
-            callback && callback(buf2);
-          });
-          tmp.end(inbuf);
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/zipcrypto.js
-var require_zipcrypto = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/zipcrypto.js"(exports2, module2) {
-    "use strict";
-    var { randomFillSync } = require("crypto");
-    var Errors = require_errors3();
-    var crctable = new Uint32Array(256).map((t, crc) => {
-      for (let j5 = 0; j5 < 8; j5++) {
-        if (0 !== (crc & 1)) {
-          crc = crc >>> 1 ^ 3988292384;
-        } else {
-          crc >>>= 1;
-        }
-      }
-      return crc >>> 0;
-    });
-    var uMul = (a5, b5) => Math.imul(a5, b5) >>> 0;
-    var crc32update = (pCrc32, bval) => {
-      return crctable[(pCrc32 ^ bval) & 255] ^ pCrc32 >>> 8;
-    };
-    var genSalt = () => {
-      if ("function" === typeof randomFillSync) {
-        return randomFillSync(Buffer.alloc(12));
-      } else {
-        return genSalt.node();
-      }
-    };
-    genSalt.node = () => {
-      const salt = Buffer.alloc(12);
-      const len = salt.length;
-      for (let i5 = 0; i5 < len; i5++) salt[i5] = Math.random() * 256 & 255;
-      return salt;
-    };
-    var config = {
-      genSalt
-    };
-    function Initkeys(pw) {
-      const pass2 = Buffer.isBuffer(pw) ? pw : Buffer.from(pw);
-      this.keys = new Uint32Array([305419896, 591751049, 878082192]);
-      for (let i5 = 0; i5 < pass2.length; i5++) {
-        this.updateKeys(pass2[i5]);
-      }
-    }
-    Initkeys.prototype.updateKeys = function(byteValue) {
-      const keys = this.keys;
-      keys[0] = crc32update(keys[0], byteValue);
-      keys[1] += keys[0] & 255;
-      keys[1] = uMul(keys[1], 134775813) + 1;
-      keys[2] = crc32update(keys[2], keys[1] >>> 24);
-      return byteValue;
-    };
-    Initkeys.prototype.next = function() {
-      const k5 = (this.keys[2] | 2) >>> 0;
-      return uMul(k5, k5 ^ 1) >> 8 & 255;
-    };
-    function make_decrypter(pwd) {
-      const keys = new Initkeys(pwd);
-      return function(data) {
-        const result = Buffer.alloc(data.length);
-        let pos2 = 0;
-        for (let c5 of data) {
-          result[pos2++] = keys.updateKeys(c5 ^ keys.next());
-        }
-        return result;
-      };
-    }
-    function make_encrypter(pwd) {
-      const keys = new Initkeys(pwd);
-      return function(data, result, pos2 = 0) {
-        if (!result) result = Buffer.alloc(data.length);
-        for (let c5 of data) {
-          const k5 = keys.next();
-          result[pos2++] = c5 ^ k5;
-          keys.updateKeys(c5);
-        }
-        return result;
-      };
-    }
-    function decrypt(data, header, pwd) {
-      if (!data || !Buffer.isBuffer(data) || data.length < 12) {
-        return Buffer.alloc(0);
-      }
-      const decrypter = make_decrypter(pwd);
-      const salt = decrypter(data.slice(0, 12));
-      const verifyByte = (header.flags & 8) === 8 ? header.timeHighByte : header.crc >>> 24;
-      if (salt[11] !== verifyByte) {
-        throw Errors.WRONG_PASSWORD();
-      }
-      return decrypter(data.slice(12));
-    }
-    function _salter(data) {
-      if (Buffer.isBuffer(data) && data.length >= 12) {
-        config.genSalt = function() {
-          return data.slice(0, 12);
-        };
-      } else if (data === "node") {
-        config.genSalt = genSalt.node;
-      } else {
-        config.genSalt = genSalt;
-      }
-    }
-    function encrypt(data, header, pwd, oldlike = false) {
-      if (data == null) data = Buffer.alloc(0);
-      if (!Buffer.isBuffer(data)) data = Buffer.from(data.toString());
-      const encrypter = make_encrypter(pwd);
-      const salt = config.genSalt();
-      salt[11] = header.crc >>> 24 & 255;
-      if (oldlike) salt[10] = header.crc >>> 16 & 255;
-      const result = Buffer.alloc(data.length + 12);
-      encrypter(salt, result);
-      return encrypter(data, result, 12);
-    }
-    module2.exports = { decrypt, encrypt, _salter };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/index.js
-var require_methods = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/methods/index.js"(exports2) {
-    exports2.Deflater = require_deflater();
-    exports2.Inflater = require_inflater();
-    exports2.ZipCrypto = require_zipcrypto();
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/zipEntry.js
-var require_zipEntry = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/zipEntry.js"(exports2, module2) {
-    var Utils2 = require_util9();
-    var Headers2 = require_headers2();
-    var Constants = Utils2.Constants;
-    var Methods = require_methods();
-    module2.exports = function(options, input) {
-      var _centralHeader = new Headers2.EntryHeader(), _entryName = Buffer.alloc(0), _comment = Buffer.alloc(0), _isDirectory = false, uncompressedData = null, _extra = Buffer.alloc(0), _extralocal = Buffer.alloc(0), _efs = true;
-      const opts = options;
-      const decoder = typeof opts.decoder === "object" ? opts.decoder : Utils2.decoder;
-      _efs = decoder.hasOwnProperty("efs") ? decoder.efs : false;
-      function getCompressedDataFromZip() {
-        if (!input || !(input instanceof Uint8Array)) {
-          return Buffer.alloc(0);
-        }
-        _extralocal = _centralHeader.loadLocalHeaderFromBinary(input);
-        const dataOffset = _centralHeader.realDataOffset;
-        const dataEnd = dataOffset + _centralHeader.compressedSize;
-        if (dataOffset < 0 || dataEnd < dataOffset || dataEnd > input.length) {
-          throw Utils2.Errors.INVALID_LOC();
-        }
-        return input.slice(dataOffset, dataEnd);
-      }
-      function crc32OK(data) {
-        const expectedCrc = _centralHeader.flags_desc || _centralHeader.localHeader.flags_desc ? _centralHeader.crc : _centralHeader.localHeader.crc;
-        return Utils2.crc32(data) === expectedCrc;
-      }
-      function decompress(async, callback, pass2) {
-        if (typeof callback === "undefined" && typeof async === "string") {
-          pass2 = async;
-          async = void 0;
-        }
-        if (_isDirectory) {
-          if (async && callback) {
-            callback(Buffer.alloc(0), Utils2.Errors.DIRECTORY_CONTENT_ERROR());
-          }
-          return Buffer.alloc(0);
-        }
-        var compressedData;
-        try {
-          compressedData = getCompressedDataFromZip();
-          if (compressedData.length === 0) {
-            if (async && callback) callback(compressedData);
-            return compressedData;
-          }
-          if (_centralHeader.encrypted) {
-            if ("string" !== typeof pass2 && !Buffer.isBuffer(pass2)) {
-              throw Utils2.Errors.INVALID_PASS_PARAM();
-            }
-            compressedData = Methods.ZipCrypto.decrypt(compressedData, _centralHeader, pass2);
-          }
-        } catch (err) {
-          if (async && callback) {
-            callback(Buffer.alloc(0), err);
-            return Buffer.alloc(0);
-          }
-          throw err;
-        }
-        var data;
-        switch (_centralHeader.method) {
-          case Utils2.Constants.STORED:
-            data = Buffer.alloc(compressedData.length);
-            compressedData.copy(data);
-            if (!crc32OK(data)) {
-              if (async && callback) callback(data, Utils2.Errors.BAD_CRC());
-              throw Utils2.Errors.BAD_CRC();
-            } else {
-              if (async && callback) callback(data);
-              return data;
-            }
-          case Utils2.Constants.DEFLATED:
-            var inflater = new Methods.Inflater(compressedData, _centralHeader.size);
-            if (!async) {
-              data = inflater.inflate();
-              if (!crc32OK(data)) {
-                throw Utils2.Errors.BAD_CRC(`"${decoder.decode(_entryName)}"`);
-              }
-              return data;
-            } else {
-              inflater.inflateAsync(function(result, err) {
-                if (!callback) return;
-                if (err) {
-                  callback(Buffer.alloc(0), err);
-                } else if (!crc32OK(result)) {
-                  callback(result, Utils2.Errors.BAD_CRC());
-                } else {
-                  callback(result);
-                }
-              });
-            }
-            break;
-          default:
-            if (async && callback) callback(Buffer.alloc(0), Utils2.Errors.UNKNOWN_METHOD());
-            throw Utils2.Errors.UNKNOWN_METHOD();
-        }
-      }
-      function compress2(async, callback) {
-        if ((!uncompressedData || !uncompressedData.length) && Buffer.isBuffer(input)) {
-          if (async && callback) callback(getCompressedDataFromZip());
-          return getCompressedDataFromZip();
-        }
-        if (uncompressedData.length && !_isDirectory) {
-          var compressedData;
-          switch (_centralHeader.method) {
-            case Utils2.Constants.STORED:
-              _centralHeader.compressedSize = _centralHeader.size;
-              compressedData = Buffer.alloc(uncompressedData.length);
-              uncompressedData.copy(compressedData);
-              if (async && callback) callback(compressedData);
-              return compressedData;
-            default:
-            case Utils2.Constants.DEFLATED:
-              var deflater = new Methods.Deflater(uncompressedData);
-              if (!async) {
-                var deflated = deflater.deflate();
-                _centralHeader.compressedSize = deflated.length;
-                return deflated;
-              } else {
-                deflater.deflateAsync(function(data) {
-                  compressedData = Buffer.alloc(data.length);
-                  _centralHeader.compressedSize = data.length;
-                  data.copy(compressedData);
-                  callback && callback(compressedData);
-                });
-              }
-              deflater = null;
-              break;
-          }
-        } else if (async && callback) {
-          callback(Buffer.alloc(0));
-        } else {
-          return Buffer.alloc(0);
-        }
-      }
-      function readUInt64LE(buffer, offset) {
-        return Utils2.readBigUInt64LE(buffer, offset);
-      }
-      function parseExtra(data) {
-        try {
-          var offset = 0;
-          var signature, size, part;
-          while (offset + 4 < data.length) {
-            signature = data.readUInt16LE(offset);
-            offset += 2;
-            size = data.readUInt16LE(offset);
-            offset += 2;
-            part = data.slice(offset, offset + size);
-            offset += size;
-            if (Constants.ID_ZIP64 === signature) {
-              parseZip64ExtendedInformation(part);
-            }
-          }
-        } catch (error3) {
-          throw Utils2.Errors.EXTRA_FIELD_PARSE_ERROR();
-        }
-      }
-      function parseZip64ExtendedInformation(data) {
-        var size, compressedSize, offset, diskNumStart;
-        if (data.length >= Constants.EF_ZIP64_SCOMP) {
-          size = readUInt64LE(data, Constants.EF_ZIP64_SUNCOMP);
-          if (_centralHeader.size === Constants.EF_ZIP64_OR_32) {
-            _centralHeader.size = size;
-          }
-        }
-        if (data.length >= Constants.EF_ZIP64_RHO) {
-          compressedSize = readUInt64LE(data, Constants.EF_ZIP64_SCOMP);
-          if (_centralHeader.compressedSize === Constants.EF_ZIP64_OR_32) {
-            _centralHeader.compressedSize = compressedSize;
-          }
-        }
-        if (data.length >= Constants.EF_ZIP64_DSN) {
-          offset = readUInt64LE(data, Constants.EF_ZIP64_RHO);
-          if (_centralHeader.offset === Constants.EF_ZIP64_OR_32) {
-            _centralHeader.offset = offset;
-          }
-        }
-        if (data.length >= Constants.EF_ZIP64_DSN + 4) {
-          diskNumStart = data.readUInt32LE(Constants.EF_ZIP64_DSN);
-          if (_centralHeader.diskNumStart === Constants.EF_ZIP64_OR_16) {
-            _centralHeader.diskNumStart = diskNumStart;
-          }
-        }
-      }
-      return {
-        get entryName() {
-          return decoder.decode(_entryName);
-        },
-        get rawEntryName() {
-          return _entryName;
-        },
-        set entryName(val) {
-          _entryName = Utils2.toBuffer(val, decoder.encode);
-          var lastChar = _entryName[_entryName.length - 1];
-          _isDirectory = lastChar === 47 || lastChar === 92;
-          _centralHeader.fileNameLength = _entryName.length;
-        },
-        get efs() {
-          if (typeof _efs === "function") {
-            return _efs(this.entryName);
-          } else {
-            return _efs;
-          }
-        },
-        get extra() {
-          return _extra;
-        },
-        set extra(val) {
-          _extra = val;
-          _centralHeader.extraLength = val.length;
-          parseExtra(val);
-        },
-        get comment() {
-          return decoder.decode(_comment);
-        },
-        set comment(val) {
-          _comment = Utils2.toBuffer(val, decoder.encode);
-          _centralHeader.commentLength = _comment.length;
-          if (_comment.length > 65535) throw Utils2.Errors.COMMENT_TOO_LONG();
-        },
-        get name() {
-          const n3 = decoder.decode(_entryName);
-          return _isDirectory ? n3.replace(/[/\\]$/, "").split("/").pop() : n3.split("/").pop();
-        },
-        get isDirectory() {
-          return _isDirectory;
-        },
-        getCompressedData: function() {
-          return compress2(false, null);
-        },
-        getCompressedDataAsync: function(callback) {
-          compress2(true, callback);
-        },
-        setData: function(value) {
-          uncompressedData = Utils2.toBuffer(value, Utils2.decoder.encode);
-          if (!_isDirectory && uncompressedData.length) {
-            _centralHeader.size = uncompressedData.length;
-            _centralHeader.method = Utils2.Constants.DEFLATED;
-            _centralHeader.crc = Utils2.crc32(value);
-            _centralHeader.changed = true;
-          } else {
-            _centralHeader.method = Utils2.Constants.STORED;
-          }
-        },
-        getData: function(pass2) {
-          if (_centralHeader.changed) {
-            return uncompressedData;
-          } else {
-            return decompress(false, null, pass2);
-          }
-        },
-        getDataAsync: function(callback, pass2) {
-          if (_centralHeader.changed) {
-            callback(uncompressedData);
-          } else {
-            decompress(true, callback, pass2);
-          }
-        },
-        set attr(attr) {
-          _centralHeader.attr = attr;
-        },
-        get attr() {
-          return _centralHeader.attr;
-        },
-        set header(data) {
-          _centralHeader.loadFromBinary(data);
-        },
-        get header() {
-          return _centralHeader;
-        },
-        packCentralHeader: function() {
-          _centralHeader.flags_efs = this.efs;
-          _centralHeader.extraLength = _extra.length;
-          var header = _centralHeader.centralHeaderToBinary();
-          var addpos = Utils2.Constants.CENHDR;
-          _entryName.copy(header, addpos);
-          addpos += _entryName.length;
-          _extra.copy(header, addpos);
-          addpos += _centralHeader.extraLength;
-          _comment.copy(header, addpos);
-          return header;
-        },
-        packLocalHeader: function() {
-          let addpos = 0;
-          _centralHeader.flags_efs = this.efs;
-          _centralHeader.extraLocalLength = _extralocal.length;
-          const localHeaderBuf = _centralHeader.localHeaderToBinary();
-          const localHeader = Buffer.alloc(localHeaderBuf.length + _entryName.length + _centralHeader.extraLocalLength);
-          localHeaderBuf.copy(localHeader, addpos);
-          addpos += localHeaderBuf.length;
-          _entryName.copy(localHeader, addpos);
-          addpos += _entryName.length;
-          _extralocal.copy(localHeader, addpos);
-          addpos += _extralocal.length;
-          return localHeader;
-        },
-        toJSON: function() {
-          const bytes = function(nr) {
-            return "<" + (nr && nr.length + " bytes buffer" || "null") + ">";
-          };
-          return {
-            entryName: this.entryName,
-            name: this.name,
-            comment: this.comment,
-            isDirectory: this.isDirectory,
-            header: _centralHeader.toJSON(),
-            compressedData: bytes(input),
-            data: bytes(uncompressedData)
-          };
-        },
-        toString: function() {
-          return JSON.stringify(this.toJSON(), null, "	");
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/zipFile.js
-var require_zipFile = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/zipFile.js"(exports2, module2) {
-    var ZipEntry = require_zipEntry();
-    var Headers2 = require_headers2();
-    var Utils2 = require_util9();
-    module2.exports = function(inBuffer, options) {
-      var entryList = [], entryTable = /* @__PURE__ */ Object.create(null), _comment = Buffer.alloc(0), mainHeader = new Headers2.MainHeader(), loadedEntries = false;
-      var password = null;
-      const temporary = /* @__PURE__ */ new Set();
-      const opts = options;
-      const { noSort, decoder } = opts;
-      if (inBuffer) {
-        readMainHeader(opts.readEntries);
-      } else {
-        loadedEntries = true;
-      }
-      function makeTemporaryFolders() {
-        const foldersList = /* @__PURE__ */ new Set();
-        for (const elem of Object.keys(entryTable)) {
-          const elements = elem.split("/");
-          elements.pop();
-          if (!elements.length) continue;
-          for (let i5 = 0; i5 < elements.length; i5++) {
-            const sub = elements.slice(0, i5 + 1).join("/") + "/";
-            foldersList.add(sub);
-          }
-        }
-        for (const elem of foldersList) {
-          if (!(elem in entryTable)) {
-            const tempfolder = new ZipEntry(opts);
-            tempfolder.entryName = elem;
-            tempfolder.attr = 16;
-            tempfolder.temporary = true;
-            entryList.push(tempfolder);
-            entryTable[tempfolder.entryName] = tempfolder;
-            temporary.add(tempfolder);
-          }
-        }
-      }
-      function readEntries() {
-        loadedEntries = true;
-        entryTable = /* @__PURE__ */ Object.create(null);
-        if (mainHeader.diskEntries > (inBuffer.length - mainHeader.offset) / Utils2.Constants.CENHDR) {
-          throw Utils2.Errors.DISK_ENTRY_TOO_LARGE();
-        }
-        entryList = new Array(mainHeader.diskEntries);
-        var index = mainHeader.offset;
-        for (var i5 = 0; i5 < entryList.length; i5++) {
-          var tmp = index, entry = new ZipEntry(opts, inBuffer);
-          entry.header = inBuffer.slice(tmp, tmp += Utils2.Constants.CENHDR);
-          entry.entryName = inBuffer.slice(tmp, tmp += entry.header.fileNameLength);
-          if (entry.header.extraLength) {
-            entry.extra = inBuffer.slice(tmp, tmp += entry.header.extraLength);
-          }
-          if (entry.header.commentLength) entry.comment = inBuffer.slice(tmp, tmp + entry.header.commentLength);
-          index += entry.header.centralHeaderSize;
-          if (entry.entryName in entryTable) {
-            throw Utils2.Errors.DUPLICATE_ENTRY(`"${entry.entryName}"`);
-          }
-          entryList[i5] = entry;
-          entryTable[entry.entryName] = entry;
-        }
-        temporary.clear();
-        makeTemporaryFolders();
-      }
-      function readMainHeader(readNow) {
-        var i5 = inBuffer.length - Utils2.Constants.ENDHDR, max = Math.max(0, i5 - 65535), n3 = max, endStart = inBuffer.length, endOffset = -1, commentEnd = 0;
-        const trailingSpace = typeof opts.trailingSpace === "boolean" ? opts.trailingSpace : false;
-        if (trailingSpace) max = 0;
-        for (i5; i5 >= n3; i5--) {
-          if (inBuffer[i5] !== 80) continue;
-          if (inBuffer.readUInt32LE(i5) === Utils2.Constants.ENDSIG) {
-            endOffset = i5;
-            commentEnd = i5;
-            endStart = i5 + Utils2.Constants.ENDHDR;
-            n3 = i5 - Utils2.Constants.END64HDR;
-            continue;
-          }
-          if (inBuffer.readUInt32LE(i5) === Utils2.Constants.END64SIG) {
-            n3 = max;
-            continue;
-          }
-          if (inBuffer.readUInt32LE(i5) === Utils2.Constants.ZIP64SIG) {
-            endOffset = i5;
-            endStart = i5 + Utils2.readBigUInt64LE(inBuffer, i5 + Utils2.Constants.ZIP64SIZE) + Utils2.Constants.ZIP64LEAD;
-            break;
-          }
-        }
-        if (endOffset == -1) throw Utils2.Errors.INVALID_FORMAT();
-        mainHeader.loadFromBinary(inBuffer.slice(endOffset, endStart));
-        if (mainHeader.commentLength) {
-          _comment = inBuffer.slice(commentEnd + Utils2.Constants.ENDHDR);
-        }
-        if (readNow) readEntries();
-      }
-      function sortEntries() {
-        if (entryList.length > 1 && !noSort) {
-          entryList = entryList.map((entry) => ({ entry, key: entry.entryName.toLowerCase() })).sort((a5, b5) => a5.key.localeCompare(b5.key)).map((pair) => pair.entry);
-        }
-      }
-      return {
-        /**
-         * Returns an array of ZipEntry objects existent in the current opened archive
-         * @return Array
-         */
-        get entries() {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          return entryList.filter((e5) => !temporary.has(e5));
-        },
-        /**
-         * Archive comment
-         * @return {String}
-         */
-        get comment() {
-          return decoder.decode(_comment);
-        },
-        set comment(val) {
-          _comment = Utils2.toBuffer(val, decoder.encode);
-          mainHeader.commentLength = _comment.length;
-        },
-        getEntryCount: function() {
-          if (!loadedEntries) {
-            return mainHeader.diskEntries;
-          }
-          return entryList.length;
-        },
-        forEach: function(callback) {
-          this.entries.forEach(callback);
-        },
-        /**
-         * Returns a reference to the entry with the given name or null if entry is inexistent
-         *
-         * @param entryName
-         * @return ZipEntry
-         */
-        getEntry: function(entryName) {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          return entryTable[entryName] || null;
-        },
-        /**
-         * Adds the given entry to the entry list
-         *
-         * @param entry
-         */
-        setEntry: function(entry) {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          entryList.push(entry);
-          entryTable[entry.entryName] = entry;
-          mainHeader.totalEntries = entryList.length;
-        },
-        /**
-         * Removes the file with the given name from the entry list.
-         *
-         * If the entry is a directory, then all nested files and directories will be removed
-         * @param entryName
-         * @returns {void}
-         */
-        deleteFile: function(entryName, withsubfolders = true) {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          const entry = entryTable[entryName];
-          const list2 = this.getEntryChildren(entry, withsubfolders).map((child) => child.entryName);
-          list2.forEach(this.deleteEntry);
-        },
-        /**
-         * Removes the entry with the given name from the entry list.
-         *
-         * @param {string} entryName
-         * @returns {void}
-         */
-        deleteEntry: function(entryName) {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          const entry = entryTable[entryName];
-          const index = entryList.indexOf(entry);
-          if (index >= 0) {
-            entryList.splice(index, 1);
-            delete entryTable[entryName];
-            mainHeader.totalEntries = entryList.length;
-          }
-        },
-        /**
-         *  Iterates and returns all nested files and directories of the given entry
-         *
-         * @param entry
-         * @return Array
-         */
-        getEntryChildren: function(entry, subfolders = true) {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          if (typeof entry === "object") {
-            if (entry.isDirectory && subfolders) {
-              const list2 = [];
-              const name = entry.entryName;
-              for (const zipEntry of entryList) {
-                if (zipEntry.entryName.startsWith(name)) {
-                  list2.push(zipEntry);
-                }
-              }
-              return list2;
-            } else {
-              return [entry];
-            }
-          }
-          return [];
-        },
-        /**
-         *  How many child elements entry has
-         *
-         * @param {ZipEntry} entry
-         * @return {integer}
-         */
-        getChildCount: function(entry) {
-          if (entry && entry.isDirectory) {
-            const list2 = this.getEntryChildren(entry);
-            return list2.includes(entry) ? list2.length - 1 : list2.length;
-          }
-          return 0;
-        },
-        /**
-         * Returns the zip file
-         *
-         * @return Buffer
-         */
-        compressToBuffer: function() {
-          if (!loadedEntries) {
-            readEntries();
-          }
-          sortEntries();
-          const dataBlock = [];
-          const headerBlocks = [];
-          let totalSize = 0;
-          let dindex = 0;
-          mainHeader.size = 0;
-          mainHeader.offset = 0;
-          let totalEntries = 0;
-          for (const entry of this.entries) {
-            const compressedData = entry.getCompressedData();
-            entry.header.offset = dindex;
-            const localHeader = entry.packLocalHeader();
-            const dataLength = localHeader.length + compressedData.length;
-            dindex += dataLength;
-            dataBlock.push(localHeader);
-            dataBlock.push(compressedData);
-            const centralHeader = entry.packCentralHeader();
-            headerBlocks.push(centralHeader);
-            mainHeader.size += centralHeader.length;
-            totalSize += dataLength + centralHeader.length;
-            totalEntries++;
-          }
-          totalSize += mainHeader.mainHeaderSize;
-          mainHeader.offset = dindex;
-          mainHeader.totalEntries = totalEntries;
-          dindex = 0;
-          const outBuffer = Buffer.alloc(totalSize);
-          for (const content of dataBlock) {
-            content.copy(outBuffer, dindex);
-            dindex += content.length;
-          }
-          for (const content of headerBlocks) {
-            content.copy(outBuffer, dindex);
-            dindex += content.length;
-          }
-          const mh = mainHeader.toBinary();
-          if (_comment) {
-            _comment.copy(mh, mh.length - _comment.length);
-          }
-          mh.copy(outBuffer, dindex);
-          inBuffer = outBuffer;
-          loadedEntries = false;
-          return outBuffer;
-        },
-        toAsyncBuffer: function(onSuccess, onFail, onItemStart, onItemEnd) {
-          try {
-            if (!loadedEntries) {
-              readEntries();
-            }
-            sortEntries();
-            const dataBlock = [];
-            const centralHeaders = [];
-            let totalSize = 0;
-            let dindex = 0;
-            let totalEntries = 0;
-            mainHeader.size = 0;
-            mainHeader.offset = 0;
-            const compress2Buffer = function(entryLists) {
-              if (entryLists.length > 0) {
-                const entry = entryLists.shift();
-                const name = entry.entryName + entry.extra.toString();
-                if (onItemStart) onItemStart(name);
-                entry.getCompressedDataAsync(function(compressedData) {
-                  if (onItemEnd) onItemEnd(name);
-                  entry.header.offset = dindex;
-                  const localHeader = entry.packLocalHeader();
-                  const dataLength = localHeader.length + compressedData.length;
-                  dindex += dataLength;
-                  dataBlock.push(localHeader);
-                  dataBlock.push(compressedData);
-                  const centalHeader = entry.packCentralHeader();
-                  centralHeaders.push(centalHeader);
-                  mainHeader.size += centalHeader.length;
-                  totalSize += dataLength + centalHeader.length;
-                  totalEntries++;
-                  compress2Buffer(entryLists);
-                });
-              } else {
-                totalSize += mainHeader.mainHeaderSize;
-                mainHeader.offset = dindex;
-                mainHeader.totalEntries = totalEntries;
-                dindex = 0;
-                const outBuffer = Buffer.alloc(totalSize);
-                dataBlock.forEach(function(content) {
-                  content.copy(outBuffer, dindex);
-                  dindex += content.length;
-                });
-                centralHeaders.forEach(function(content) {
-                  content.copy(outBuffer, dindex);
-                  dindex += content.length;
-                });
-                const mh = mainHeader.toBinary();
-                if (_comment) {
-                  _comment.copy(mh, mh.length - _comment.length);
-                }
-                mh.copy(outBuffer, dindex);
-                inBuffer = outBuffer;
-                loadedEntries = false;
-                onSuccess(outBuffer);
-              }
-            };
-            compress2Buffer(Array.from(this.entries));
-          } catch (e5) {
-            onFail(e5);
-          }
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/adm-zip.js
-var require_adm_zip = __commonJS({
-  "node_modules/.pnpm/adm-zip@0.6.1/node_modules/adm-zip/adm-zip.js"(exports2, module2) {
-    var Utils2 = require_util9();
-    var pth = require("path");
-    var ZipEntry = require_zipEntry();
-    var ZipFile = require_zipFile();
-    var get_Bool = (...val) => Utils2.findLast(val, (c5) => typeof c5 === "boolean");
-    var get_Str = (...val) => Utils2.findLast(val, (c5) => typeof c5 === "string");
-    var get_Fun = (...val) => Utils2.findLast(val, (c5) => typeof c5 === "function");
-    var defaultOptions = {
-      // option "noSort" : if true it disables files sorting
-      noSort: false,
-      // read entries during load (initial loading may be slower)
-      readEntries: false,
-      // default method is none
-      method: Utils2.Constants.NONE,
-      // file system
-      fs: null
-    };
-    module2.exports = function(input, options) {
-      let inBuffer = null;
-      const opts = Object.assign(/* @__PURE__ */ Object.create(null), defaultOptions);
-      if (input && "object" === typeof input) {
-        if (!(input instanceof Uint8Array)) {
-          Object.assign(opts, input);
-          input = opts.input ? opts.input : void 0;
-          if (opts.input) delete opts.input;
-        }
-        if (Buffer.isBuffer(input)) {
-          inBuffer = input;
-          opts.method = Utils2.Constants.BUFFER;
-          input = void 0;
-        }
-      }
-      Object.assign(opts, options);
-      const filetools = new Utils2(opts);
-      const applyDirAttributes = (dirEntries) => {
-        dirEntries.filter((d5) => d5.attr).sort((a5, b5) => b5.path.length - a5.path.length).forEach((d5) => filetools.fs.chmodSync(d5.path, d5.attr));
-      };
-      if (typeof opts.decoder !== "object" || typeof opts.decoder.encode !== "function" || typeof opts.decoder.decode !== "function") {
-        opts.decoder = Utils2.decoder;
-      }
-      if (input && "string" === typeof input) {
-        if (filetools.fs.existsSync(input)) {
-          opts.method = Utils2.Constants.FILE;
-          opts.filename = input;
-          inBuffer = filetools.fs.readFileSync(input);
-        } else {
-          throw Utils2.Errors.INVALID_FILENAME();
-        }
-      }
-      const _zip = new ZipFile(inBuffer, opts);
-      const { canonical, sanitize, zipnamefix } = Utils2;
-      function getEntry(entry) {
-        if (entry && _zip) {
-          var item;
-          if (typeof entry === "string") item = _zip.getEntry(pth.posix.normalize(entry));
-          if (typeof entry === "object" && typeof entry.entryName !== "undefined" && typeof entry.header !== "undefined") item = _zip.getEntry(entry.entryName);
-          if (item) {
-            return item;
-          }
-        }
-        return null;
-      }
-      function fixPath(zipPath) {
-        const { join: join5, normalize, sep: sep2 } = pth.posix;
-        return join5(pth.isAbsolute(zipPath) ? "/" : ".", normalize(sep2 + zipPath.split("\\").join(sep2) + sep2));
-      }
-      function filenameFilter(filterfn) {
-        if (filterfn instanceof RegExp) {
-          return /* @__PURE__ */ (function(rx) {
-            return function(filename) {
-              return rx.test(filename);
-            };
-          })(filterfn);
-        } else if ("function" !== typeof filterfn) {
-          return () => true;
-        }
-        return filterfn;
-      }
-      const relativePath = (local, entry) => {
-        let lastChar = entry.slice(-1);
-        lastChar = lastChar === filetools.sep ? filetools.sep : "";
-        return pth.relative(local, entry) + lastChar;
-      };
-      return {
-        /**
-         * Extracts the given entry from the archive and returns the content as a Buffer object
-         * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
-         * @param {Buffer|string} [pass] - password
-         * @return Buffer or Null in case of error
-         */
-        readFile: function(entry, pass2) {
-          var item = getEntry(entry);
-          return item && item.getData(pass2) || null;
-        },
-        /**
-         * Returns how many child elements has on entry (directories) on files it is always 0
-         * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
-         * @returns {integer}
-         */
-        childCount: function(entry) {
-          const item = getEntry(entry);
-          if (item) {
-            return _zip.getChildCount(item);
-          }
-        },
-        /**
-         * Asynchronous readFile
-         * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
-         * @param {callback} callback
-         *
-         * @return Buffer or Null in case of error
-         */
-        readFileAsync: function(entry, callback) {
-          var item = getEntry(entry);
-          if (item) {
-            item.getDataAsync(callback);
-          } else {
-            callback(null, "getEntry failed for:" + entry);
-          }
-        },
-        /**
-         * Extracts the given entry from the archive and returns the content as plain text in the given encoding
-         * @param {ZipEntry|string} entry - ZipEntry object or String with the full path of the entry
-         * @param {string} encoding - Optional. If no encoding is specified utf8 is used
-         *
-         * @return String
-         */
-        readAsText: function(entry, encoding) {
-          var item = getEntry(entry);
-          if (item) {
-            var data = item.getData();
-            if (data && data.length) {
-              return data.toString(encoding || "utf8");
-            }
-          }
-          return "";
-        },
-        /**
-         * Asynchronous readAsText
-         * @param {ZipEntry|string} entry ZipEntry object or String with the full path of the entry
-         * @param {callback} callback
-         * @param {string} [encoding] - Optional. If no encoding is specified utf8 is used
-         *
-         * @return String
-         */
-        readAsTextAsync: function(entry, callback, encoding) {
-          var item = getEntry(entry);
-          if (item) {
-            item.getDataAsync(function(data, err) {
-              if (err) {
-                callback(data, err);
-                return;
-              }
-              if (data && data.length) {
-                callback(data.toString(encoding || "utf8"));
-              } else {
-                callback("");
-              }
-            });
-          } else {
-            callback("");
-          }
-        },
-        /**
-         * Remove the entry from the file or the entry and all it's nested directories and files if the given entry is a directory
-         *
-         * @param {ZipEntry|string} entry
-         * @param {boolean} withsubfolders
-         * @returns {void}
-         */
-        deleteFile: function(entry, withsubfolders = true) {
-          var item = getEntry(entry);
-          if (item) {
-            _zip.deleteFile(item.entryName, withsubfolders);
-          }
-        },
-        /**
-         * Remove the entry from the file or directory without affecting any nested entries
-         *
-         * @param {ZipEntry|string} entry
-         * @returns {void}
-         */
-        deleteEntry: function(entry) {
-          var item = getEntry(entry);
-          if (item) {
-            _zip.deleteEntry(item.entryName);
-          }
-        },
-        /**
-         * Adds a comment to the zip. The zip must be rewritten after adding the comment.
-         *
-         * @param {string} comment
-         */
-        addZipComment: function(comment) {
-          _zip.comment = comment;
-        },
-        /**
-         * Returns the zip comment
-         *
-         * @return String
-         */
-        getZipComment: function() {
-          return _zip.comment || "";
-        },
-        /**
-         * Adds a comment to a specified zipEntry. The zip must be rewritten after adding the comment
-         * The comment cannot exceed 65535 characters in length
-         *
-         * @param {ZipEntry} entry
-         * @param {string} comment
-         */
-        addZipEntryComment: function(entry, comment) {
-          var item = getEntry(entry);
-          if (item) {
-            item.comment = comment;
-          }
-        },
-        /**
-         * Returns the comment of the specified entry
-         *
-         * @param {ZipEntry} entry
-         * @return String
-         */
-        getZipEntryComment: function(entry) {
-          var item = getEntry(entry);
-          if (item) {
-            return item.comment || "";
-          }
-          return "";
-        },
-        /**
-         * Updates the content of an existing entry inside the archive. The zip must be rewritten after updating the content
-         *
-         * @param {ZipEntry} entry
-         * @param {Buffer} content
-         */
-        updateFile: function(entry, content) {
-          var item = getEntry(entry);
-          if (item) {
-            item.setData(content);
-          }
-        },
-        /**
-         * Adds a file from the disk to the archive
-         *
-         * @param {string} localPath File to add to zip
-         * @param {string} [zipPath] Optional path inside the zip
-         * @param {string} [zipName] Optional name for the file
-         * @param {string} [comment] Optional file comment
-         */
-        addLocalFile: function(localPath, zipPath, zipName, comment) {
-          if (filetools.fs.existsSync(localPath)) {
-            zipPath = zipPath ? fixPath(zipPath) : "";
-            const p3 = pth.win32.basename(pth.win32.normalize(localPath));
-            zipPath += zipName ? zipName : p3;
-            const _attr = filetools.fs.statSync(localPath);
-            const data = _attr.isFile() ? filetools.fs.readFileSync(localPath) : Buffer.alloc(0);
-            if (_attr.isDirectory()) zipPath += filetools.sep;
-            this.addFile(zipPath, data, comment, _attr);
-          } else {
-            throw Utils2.Errors.FILE_NOT_FOUND(localPath);
-          }
-        },
-        /**
-         * Callback for showing if everything was done.
-         *
-         * @callback doneCallback
-         * @param {Error} err - Error object
-         * @param {boolean} done - was request fully completed
-         */
-        /**
-         * Adds a file from the disk to the archive
-         *
-         * @param {(object|string)} options - options object, if it is string it us used as localPath.
-         * @param {string} options.localPath - Local path to the file.
-         * @param {string} [options.comment] - Optional file comment.
-         * @param {string} [options.zipPath] - Optional path inside the zip
-         * @param {string} [options.zipName] - Optional name for the file
-         * @param {doneCallback} callback - The callback that handles the response.
-         */
-        addLocalFileAsync: function(options2, callback) {
-          options2 = typeof options2 === "object" ? options2 : { localPath: options2 };
-          const localPath = pth.resolve(options2.localPath);
-          const { comment } = options2;
-          let { zipPath, zipName } = options2;
-          const self2 = this;
-          filetools.fs.stat(localPath, function(err, stats) {
-            if (err) return callback(err, false);
-            zipPath = zipPath ? fixPath(zipPath) : "";
-            const p3 = pth.win32.basename(pth.win32.normalize(localPath));
-            zipPath += zipName ? zipName : p3;
-            if (stats.isFile()) {
-              filetools.fs.readFile(localPath, function(err2, data) {
-                if (err2) return callback(err2, false);
-                self2.addFile(zipPath, data, comment, stats);
-                return setImmediate(callback, void 0, true);
-              });
-            } else if (stats.isDirectory()) {
-              zipPath += filetools.sep;
-              self2.addFile(zipPath, Buffer.alloc(0), comment, stats);
-              return setImmediate(callback, void 0, true);
-            }
-          });
-        },
-        /**
-         * Adds a local directory and all its nested files and directories to the archive
-         *
-         * @param {string} localPath - local path to the folder
-         * @param {string} [zipPath] - optional path inside zip
-         * @param {(RegExp|function)} [filter] - optional RegExp or Function if files match will be included.
-         */
-        addLocalFolder: function(localPath, zipPath, filter) {
-          filter = filenameFilter(filter);
-          zipPath = zipPath ? fixPath(zipPath) : "";
-          localPath = pth.normalize(localPath);
-          if (filetools.fs.existsSync(localPath)) {
-            const items = filetools.findFiles(localPath);
-            const self2 = this;
-            if (items.length) {
-              for (const filepath of items) {
-                const p3 = pth.join(zipPath, relativePath(localPath, filepath));
-                if (filter(p3)) {
-                  self2.addLocalFile(filepath, pth.dirname(p3));
-                }
-              }
-            }
-          } else {
-            throw Utils2.Errors.FILE_NOT_FOUND(localPath);
-          }
-        },
-        /**
-         * Asynchronous addLocalFolder
-         * @param {string} localPath
-         * @param {callback} callback
-         * @param {string} [zipPath] optional path inside zip
-         * @param {RegExp|function} [filter] optional RegExp or Function if files match will
-         *               be included.
-         */
-        addLocalFolderAsync: function(localPath, callback, zipPath, filter) {
-          filter = filenameFilter(filter);
-          zipPath = zipPath ? fixPath(zipPath) : "";
-          localPath = pth.normalize(localPath);
-          var self2 = this;
-          filetools.fs.open(localPath, "r", function(err) {
-            if (err && err.code === "ENOENT") {
-              callback(void 0, Utils2.Errors.FILE_NOT_FOUND(localPath));
-            } else if (err) {
-              callback(void 0, err);
-            } else {
-              var items = filetools.findFiles(localPath);
-              var i5 = -1;
-              var next = function() {
-                i5 += 1;
-                if (i5 < items.length) {
-                  var filepath = items[i5];
-                  var p3 = relativePath(localPath, filepath).split("\\").join("/");
-                  p3 = p3.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, "");
-                  if (filter(p3)) {
-                    filetools.fs.stat(filepath, function(er0, stats) {
-                      if (er0) callback(void 0, er0);
-                      if (stats.isFile()) {
-                        filetools.fs.readFile(filepath, function(er1, data) {
-                          if (er1) {
-                            callback(void 0, er1);
-                          } else {
-                            self2.addFile(zipPath + p3, data, "", stats);
-                            next();
-                          }
-                        });
-                      } else {
-                        self2.addFile(zipPath + p3 + "/", Buffer.alloc(0), "", stats);
-                        next();
-                      }
-                    });
-                  } else {
-                    process.nextTick(() => {
-                      next();
-                    });
-                  }
-                } else {
-                  callback(true, void 0);
-                }
-              };
-              next();
-            }
-          });
-        },
-        /**
-         * Adds a local directory and all its nested files and directories to the archive
-         *
-         * @param {object | string} options - options object, if it is string it us used as localPath.
-         * @param {string} options.localPath - Local path to the folder.
-         * @param {string} [options.zipPath] - optional path inside zip.
-         * @param {RegExp|function} [options.filter] - optional RegExp or Function if files match will be included.
-         * @param {function|string} [options.namefix] - optional function to help fix filename
-         * @param {doneCallback} callback - The callback that handles the response.
-         *
-         */
-        addLocalFolderAsync2: function(options2, callback) {
-          const self2 = this;
-          options2 = typeof options2 === "object" ? options2 : { localPath: options2 };
-          const localPath = pth.resolve(options2.localPath);
-          let { zipPath, filter, namefix } = options2;
-          if (filter instanceof RegExp) {
-            filter = /* @__PURE__ */ (function(rx) {
-              return function(filename) {
-                return rx.test(filename);
-              };
-            })(filter);
-          } else if ("function" !== typeof filter) {
-            filter = function() {
-              return true;
-            };
-          }
-          zipPath = zipPath ? fixPath(zipPath) : "";
-          if (namefix === "latin1") {
-            namefix = (str) => str.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, "");
-          }
-          if (typeof namefix !== "function") namefix = (str) => str;
-          const relPathFix = (entry) => pth.join(zipPath, namefix(relativePath(localPath, entry)));
-          const fileNameFix = (entry) => pth.win32.basename(pth.win32.normalize(namefix(entry)));
-          filetools.fs.open(localPath, "r", function(err) {
-            if (err && err.code === "ENOENT") {
-              callback(Utils2.Errors.FILE_NOT_FOUND(localPath), false);
-            } else if (err) {
-              callback(err, false);
-            } else {
-              filetools.findFilesAsync(localPath, function(err2, fileEntries) {
-                if (err2) return callback(err2, false);
-                fileEntries = fileEntries.filter((dir) => filter(relPathFix(dir)));
-                if (!fileEntries.length) return callback(void 0, true);
-                setImmediate(
-                  fileEntries.reverse().reduce(function(next, entry) {
-                    return function(err3, done) {
-                      if (err3 || done === false) return setImmediate(next, err3, false);
-                      self2.addLocalFileAsync(
-                        {
-                          localPath: entry,
-                          zipPath: pth.dirname(relPathFix(entry)),
-                          zipName: fileNameFix(entry)
-                        },
-                        next
-                      );
-                    };
-                  }, callback)
-                );
-              });
-            }
-          });
-        },
-        /**
-         * Adds a local directory and all its nested files and directories to the archive
-         *
-         * @param {string} localPath - path where files will be extracted
-         * @param {object} props - optional properties
-         * @param {string} [props.zipPath] - optional path inside zip
-         * @param {RegExp|function} [props.filter] - optional RegExp or Function if files match will be included.
-         * @param {function|string} [props.namefix] - optional function to help fix filename
-         */
-        addLocalFolderPromise: function(localPath, props) {
-          return new Promise((resolve, reject) => {
-            this.addLocalFolderAsync2(Object.assign({ localPath }, props), (err, done) => {
-              if (err) return reject(err);
-              if (done) resolve(this);
-            });
-          });
-        },
-        /**
-         * Allows you to create a entry (file or directory) in the zip file.
-         * If you want to create a directory the entryName must end in / and a null buffer should be provided.
-         * Comment and attributes are optional
-         *
-         * @param {string} entryName
-         * @param {Buffer | string} content - file content as buffer or utf8 coded string
-         * @param {string} [comment] - file comment
-         * @param {number | object} [attr] - number as unix file permissions, object as filesystem Stats object
-         */
-        addFile: function(entryName, content, comment, attr) {
-          entryName = zipnamefix(entryName);
-          let entry = getEntry(entryName);
-          const update = entry != null;
-          if (!update) {
-            entry = new ZipEntry(opts);
-            entry.entryName = entryName;
-          }
-          entry.comment = comment || "";
-          const isStat = "object" === typeof attr && attr instanceof filetools.fs.Stats;
-          if (isStat) {
-            entry.header.time = attr.mtime;
-          }
-          var fileattr = entry.isDirectory ? 16 : 0;
-          let unix = entry.isDirectory ? 16384 : 32768;
-          if (isStat) {
-            unix |= 4095 & attr.mode;
-          } else if ("number" === typeof attr) {
-            unix |= 4095 & attr;
-          } else {
-            unix |= entry.isDirectory ? 493 : 420;
-          }
-          fileattr = (fileattr | unix << 16) >>> 0;
-          entry.attr = fileattr;
-          entry.setData(content);
-          if (!update) _zip.setEntry(entry);
-          return entry;
-        },
-        /**
-         * Returns an array of ZipEntry objects representing the files and folders inside the archive
-         *
-         * @param {string} [password]
-         * @returns Array
-         */
-        getEntries: function(password) {
-          _zip.password = password;
-          return _zip ? _zip.entries : [];
-        },
-        /**
-         * Returns a ZipEntry object representing the file or folder specified by ``name``.
-         *
-         * @param {string} name
-         * @return ZipEntry
-         */
-        getEntry: function(name) {
-          return getEntry(name);
-        },
-        getEntryCount: function() {
-          return _zip.getEntryCount();
-        },
-        forEach: function(callback) {
-          return _zip.forEach(callback);
-        },
-        /**
-         * Extracts the given entry to the given targetPath
-         * If the entry is a directory inside the archive, the entire directory and it's subdirectories will be extracted
-         *
-         * @param {string|ZipEntry} entry - ZipEntry object or String with the full path of the entry
-         * @param {string} targetPath - Target folder where to write the file
-         * @param {boolean} [maintainEntryPath=true] - If maintainEntryPath is true and the entry is inside a folder, the entry folder will be created in targetPath as well. Default is TRUE
-         * @param {boolean} [overwrite=false] - If the file already exists at the target path, the file will be overwriten if this is true.
-         * @param {boolean} [keepOriginalPermission=false] - The file will be set as the permission from the entry if this is true.
-         * @param {string} [outFileName] - String If set will override the filename of the extracted file (Only works if the entry is a file)
-         *
-         * @return Boolean
-         */
-        extractEntryTo: function(entry, targetPath, maintainEntryPath, overwrite, keepOriginalPermission, outFileName) {
-          overwrite = get_Bool(false, overwrite);
-          keepOriginalPermission = get_Bool(false, keepOriginalPermission);
-          maintainEntryPath = get_Bool(true, maintainEntryPath);
-          outFileName = get_Str(keepOriginalPermission, outFileName);
-          var item = getEntry(entry);
-          if (!item) {
-            throw Utils2.Errors.NO_ENTRY();
-          }
-          var entryName = canonical(item.entryName);
-          var target = sanitize(targetPath, outFileName && !item.isDirectory ? canonical(outFileName) : maintainEntryPath ? entryName : pth.basename(entryName));
-          if (item.isDirectory) {
-            var children = _zip.getEntryChildren(item);
-            children.forEach(function(child) {
-              if (child.isDirectory) return;
-              var content2 = child.getData();
-              if (!content2) {
-                throw Utils2.Errors.CANT_EXTRACT_FILE();
-              }
-              var name = canonical(maintainEntryPath ? child.entryName : child.entryName.substring(item.entryName.length));
-              var childName = sanitize(targetPath, name);
-              filetools.assertPathSafe(targetPath, childName);
-              const fileAttr2 = keepOriginalPermission ? child.header.fileAttr : void 0;
-              filetools.writeFileTo(childName, content2, overwrite, fileAttr2);
-            });
-            return true;
-          }
-          var content = item.getData(_zip.password);
-          if (!content) throw Utils2.Errors.CANT_EXTRACT_FILE();
-          filetools.assertPathSafe(targetPath, target);
-          if (filetools.fs.existsSync(target) && !overwrite) {
-            throw Utils2.Errors.CANT_OVERRIDE();
-          }
-          const fileAttr = keepOriginalPermission ? entry.header.fileAttr : void 0;
-          filetools.writeFileTo(target, content, overwrite, fileAttr);
-          return true;
-        },
-        /**
-         * Test the archive
-         * @param {string} [pass]
-         */
-        test: function(pass2) {
-          if (!_zip) {
-            return false;
-          }
-          for (var entry of _zip.entries) {
-            try {
-              if (entry.isDirectory) {
-                continue;
-              }
-              var content = entry.getData(pass2);
-              if (!content) {
-                return false;
-              }
-            } catch (err) {
-              return false;
-            }
-          }
-          return true;
-        },
-        /**
-         * Extracts the entire archive to the given location
-         *
-         * @param {string} targetPath Target location
-         * @param {boolean} [overwrite=false] If the file already exists at the target path, the file will be overwriten if this is true.
-         *                  Default is FALSE
-         * @param {boolean} [keepOriginalPermission=false] The file will be set as the permission from the entry if this is true.
-         *                  Default is FALSE
-         * @param {string|Buffer} [pass] password
-         */
-        extractAllTo: function(targetPath, overwrite, keepOriginalPermission, pass2) {
-          keepOriginalPermission = get_Bool(false, keepOriginalPermission);
-          pass2 = get_Str(keepOriginalPermission, pass2);
-          overwrite = get_Bool(false, overwrite);
-          if (!_zip) throw Utils2.Errors.NO_ZIP();
-          const dirEntries = [];
-          _zip.entries.forEach(function(entry) {
-            var entryName = sanitize(targetPath, canonical(entry.entryName));
-            filetools.assertPathSafe(targetPath, entryName);
-            if (entry.isDirectory) {
-              filetools.makeDir(entryName);
-              if (keepOriginalPermission) dirEntries.push({ path: entryName, attr: entry.header.fileAttr });
-              return;
-            }
-            var content = entry.getData(pass2);
-            if (!content) {
-              throw Utils2.Errors.CANT_EXTRACT_FILE();
-            }
-            const fileAttr = keepOriginalPermission ? entry.header.fileAttr : void 0;
-            filetools.writeFileTo(entryName, content, overwrite, fileAttr);
-            try {
-              filetools.fs.utimesSync(entryName, entry.header.time, entry.header.time);
-            } catch (err) {
-            }
-          });
-          applyDirAttributes(dirEntries);
-        },
-        /**
-         * Asynchronous extractAllTo
-         *
-         * @param {string} targetPath Target location
-         * @param {boolean} [overwrite=false] If the file already exists at the target path, the file will be overwriten if this is true.
-         *                  Default is FALSE
-         * @param {boolean} [keepOriginalPermission=false] The file will be set as the permission from the entry if this is true.
-         *                  Default is FALSE
-         * @param {function} callback The callback will be executed when all entries are extracted successfully or any error is thrown.
-         */
-        extractAllToAsync: function(targetPath, overwrite, keepOriginalPermission, callback) {
-          callback = get_Fun(overwrite, keepOriginalPermission, callback);
-          keepOriginalPermission = get_Bool(false, keepOriginalPermission);
-          overwrite = get_Bool(false, overwrite);
-          if (!callback) {
-            return new Promise((resolve, reject) => {
-              this.extractAllToAsync(targetPath, overwrite, keepOriginalPermission, function(err) {
-                if (err) {
-                  reject(err);
-                } else {
-                  resolve(this);
-                }
-              });
-            });
-          }
-          if (!_zip) {
-            callback(Utils2.Errors.NO_ZIP());
-            return;
-          }
-          targetPath = pth.resolve(targetPath);
-          const getPath = (entry) => sanitize(targetPath, pth.normalize(canonical(entry.entryName)));
-          const getError = (msg, file) => new Error(msg + ': "' + file + '"');
-          const dirEntries = [];
-          const fileEntries = [];
-          _zip.entries.forEach((e5) => {
-            if (e5.isDirectory) {
-              dirEntries.push(e5);
-            } else {
-              fileEntries.push(e5);
-            }
-          });
-          const deferredDirAttr = [];
-          for (const entry of dirEntries) {
-            const dirPath = getPath(entry);
-            const dirAttr = keepOriginalPermission ? entry.header.fileAttr : void 0;
-            try {
-              filetools.assertPathSafe(targetPath, dirPath);
-              filetools.makeDir(dirPath);
-            } catch (er) {
-              callback(getError("Unable to create folder", dirPath));
-              continue;
-            }
-            if (dirAttr) deferredDirAttr.push({ path: dirPath, attr: dirAttr });
-            try {
-              filetools.fs.utimesSync(dirPath, entry.header.time, entry.header.time);
-            } catch (er) {
-            }
-          }
-          const done = (err) => {
-            if (!err) {
-              try {
-                applyDirAttributes(deferredDirAttr);
-              } catch (er) {
-                return callback(getError("Unable to set folder permissions", er.path || ""));
-              }
-            }
-            callback(err);
-          };
-          fileEntries.reverse().reduce(function(next, entry) {
-            return function(err) {
-              if (err) {
-                next(err);
-              } else {
-                const entryName = pth.normalize(canonical(entry.entryName));
-                const filePath = sanitize(targetPath, entryName);
-                try {
-                  filetools.assertPathSafe(targetPath, filePath);
-                } catch (er) {
-                  return next(er);
-                }
-                entry.getDataAsync(function(content, err_1) {
-                  if (err_1) {
-                    next(err_1);
-                  } else if (!content) {
-                    next(Utils2.Errors.CANT_EXTRACT_FILE());
-                  } else {
-                    const fileAttr = keepOriginalPermission ? entry.header.fileAttr : void 0;
-                    filetools.writeFileToAsync(filePath, content, overwrite, fileAttr, function(succ) {
-                      if (!succ) {
-                        return next(getError("Unable to write file", filePath));
-                      }
-                      filetools.fs.utimes(filePath, entry.header.time, entry.header.time, function() {
-                        next();
-                      });
-                    });
-                  }
-                });
-              }
-            };
-          }, done)();
-        },
-        /**
-         * Writes the newly created zip file to disk at the specified location or if a zip was opened and no ``targetFileName`` is provided, it will overwrite the opened zip
-         *
-         * @param {string} targetFileName
-         * @param {function} callback
-         */
-        writeZip: function(targetFileName, callback) {
-          if (arguments.length === 1) {
-            if (typeof targetFileName === "function") {
-              callback = targetFileName;
-              targetFileName = "";
-            }
-          }
-          if (!targetFileName && opts.filename) {
-            targetFileName = opts.filename;
-          }
-          if (!targetFileName) return;
-          var zipData = _zip.compressToBuffer();
-          if (zipData) {
-            var ok = filetools.writeFileTo(targetFileName, zipData, true);
-            if (typeof callback === "function") callback(!ok ? new Error("failed") : null, "");
-          }
-        },
-        /**
-                 *
-                 * @param {string} targetFileName
-                 * @param {object} [props]
-                 * @param {boolean} [props.overwrite=true] If the file already exists at the target path, the file will be overwriten if this is true.
-                 * @param {boolean} [props.perm] The file will be set as the permission from the entry if this is true.
-        
-                 * @returns {Promise<void>}
-                 */
-        writeZipPromise: function(targetFileName, props) {
-          const { overwrite, perm } = Object.assign({ overwrite: true }, props);
-          return new Promise((resolve, reject) => {
-            if (!targetFileName && opts.filename) targetFileName = opts.filename;
-            if (!targetFileName) reject("ADM-ZIP: ZIP File Name Missing");
-            this.toBufferPromise().then((zipData) => {
-              const ret = (done) => done ? resolve(done) : reject("ADM-ZIP: Wasn't able to write zip file");
-              filetools.writeFileToAsync(targetFileName, zipData, overwrite, perm, ret);
-            }, reject);
-          });
-        },
-        /**
-         * @returns {Promise<Buffer>} A promise to the Buffer.
-         */
-        toBufferPromise: function() {
-          return new Promise((resolve, reject) => {
-            _zip.toAsyncBuffer(resolve, reject);
-          });
-        },
-        /**
-         * Returns the content of the entire zip file as a Buffer object
-         *
-         * @prop {function} [onSuccess]
-         * @prop {function} [onFail]
-         * @prop {function} [onItemStart]
-         * @prop {function} [onItemEnd]
-         * @returns {Buffer}
-         */
-        toBuffer: function(onSuccess, onFail, onItemStart, onItemEnd) {
-          if (typeof onSuccess === "function") {
-            _zip.toAsyncBuffer(onSuccess, onFail, onItemStart, onItemEnd);
-            return null;
-          }
-          return _zip.compressToBuffer();
-        }
-      };
-    };
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/fsHelper.js
-var require_fsHelper = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/fsHelper.js"(exports2) {
-    "use strict";
-    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      var desc = Object.getOwnPropertyDescriptor(m3, k5);
-      if (!desc || ("get" in desc ? !m3.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m3[k5];
-        } };
-      }
-      Object.defineProperty(o3, k22, desc);
-    }) : (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      o3[k22] = m3[k5];
-    }));
-    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o3, v) {
-      Object.defineProperty(o3, "default", { enumerable: true, value: v });
-    }) : function(o3, v) {
-      o3["default"] = v;
-    });
-    var __importStar = exports2 && exports2.__importStar || function(mod) {
-      if (mod && mod.__esModule) return mod;
-      var result = {};
-      if (mod != null) {
-        for (var k5 in mod) if (k5 !== "default" && Object.prototype.hasOwnProperty.call(mod, k5)) __createBinding(result, mod, k5);
-      }
-      __setModuleDefault(result, mod);
-      return result;
-    };
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.FsHelper = void 0;
-    var fs4 = __importStar(require("fs"));
-    var path = __importStar(require("path"));
-    var FsHelper = class {
-      static readdirSyncRecursive(filepath) {
-        if (!fs4.existsSync(filepath)) {
-          throw new Error(`Error: no such file or directory, ${filepath}`);
-        }
-        if (!fs4.statSync(filepath).isDirectory()) {
-          throw new Error(`Error: not a directory, ${filepath}`);
-        }
-        const results = [];
-        const filesAndDirs = fs4.readdirSync(filepath);
-        filesAndDirs.forEach((fileOrDir) => {
-          const isDir = fs4.statSync(path.join(filepath, fileOrDir)).isDirectory();
-          if (isDir) {
-            const dir = fileOrDir;
-            const dirList = this.readdirSyncRecursive(path.join(filepath, fileOrDir));
-            const subList = dirList.map((subpath) => `${dir}/${subpath}`);
-            results.push(dir, ...subList);
-          } else {
-            const file = fileOrDir;
-            results.push(file);
-          }
-        });
-        return results;
-      }
-      static removeSyncRecursive(filepath) {
-        if (!fs4.existsSync(filepath)) {
-          throw new Error(`Error: no such file or directory, ${filepath}`);
-        }
-        const stat2 = fs4.statSync(filepath);
-        if (!stat2.isDirectory()) {
-          fs4.unlinkSync(filepath);
-        } else {
-          const filesAndDirs = fs4.readdirSync(filepath);
-          filesAndDirs.forEach((file) => {
-            this.removeSyncRecursive(path.join(filepath, file));
-          });
-          fs4.rmdirSync(filepath);
-        }
-      }
-    };
-    exports2.FsHelper = FsHelper;
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/documentMinifier.js
-var require_documentMinifier = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/documentMinifier.js"(exports2) {
-    "use strict";
-    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      var desc = Object.getOwnPropertyDescriptor(m3, k5);
-      if (!desc || ("get" in desc ? !m3.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m3[k5];
-        } };
-      }
-      Object.defineProperty(o3, k22, desc);
-    }) : (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      o3[k22] = m3[k5];
-    }));
-    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o3, v) {
-      Object.defineProperty(o3, "default", { enumerable: true, value: v });
-    }) : function(o3, v) {
-      o3["default"] = v;
-    });
-    var __importStar = exports2 && exports2.__importStar || function(mod) {
-      if (mod && mod.__esModule) return mod;
-      var result = {};
-      if (mod != null) {
-        for (var k5 in mod) if (k5 !== "default" && Object.prototype.hasOwnProperty.call(mod, k5)) __createBinding(result, mod, k5);
-      }
-      __setModuleDefault(result, mod);
-      return result;
-    };
-    var __importDefault = exports2 && exports2.__importDefault || function(mod) {
-      return mod && mod.__esModule ? mod : { "default": mod };
-    };
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.DocumentMinifier = void 0;
-    var path = __importStar(require("path"));
-    var fs4 = __importStar(require("fs"));
-    var os5 = __importStar(require("os"));
-    var crypto_1 = require("crypto");
-    var errors_1 = require_errors2();
-    var adm_zip_1 = __importDefault(require_adm_zip());
-    var fsHelper_1 = require_fsHelper();
-    var DocumentMinifier = class _DocumentMinifier {
-      constructor(tempDir) {
-        this._tempDir = tempDir !== null && tempDir !== void 0 ? tempDir : _DocumentMinifier.createTemporaryDirectory();
-      }
-      /**
-       * Checks if a given file can be minified or not
-       * @param inputFilePath The path to the file
-       * @returns true if the file can be minified, otherwise false
-       */
-      static canMinifyFile(inputFilePath) {
-        return inputFilePath !== void 0 && inputFilePath !== null && inputFilePath.trim() !== "" && _DocumentMinifier.SUPPORTED_DOCUMENT_TYPES.includes(path.extname(inputFilePath).toLowerCase());
-      }
-      /**
-       * Gets the path for where the minified version of the input file will live
-       * @param inputFilePath The path to the file
-       * @returns The path to the minified version of the file
-       */
-      getMinifiedDocFile(inputFilePath) {
-        const minifiedDocFileName = _DocumentMinifier.MINIFIED_DOC_FILE_BASE_NAME + path.extname(inputFilePath);
-        return path.join(this._tempDir, minifiedDocFileName);
-      }
-      /**
-       * Gets the path to the directory where the input file will be extracted to
-       * @returns The path to the directory where the input file will be extracted to
-       */
-      getExtractedDocDirectory() {
-        return path.join(this._tempDir, _DocumentMinifier.EXTRACTED_DOC_DIR_NAME);
-      }
-      /**
-       * Gets the path to the directory where the original media was extracted to
-       * @returns The path to the media directory containing the original media
-       */
-      getOriginalMediaDirectory() {
-        return path.join(this._tempDir, _DocumentMinifier.ORIGINAL_MEDIA_DIR_NAME);
-      }
-      minifyDocument(inputFilePath, cleanup = false) {
-        const extractedDocDirectory = this.getExtractedDocDirectory();
-        const mediaDir = this.getOriginalMediaDirectory();
-        const minifiedDocFilePath = this.getMinifiedDocFile(inputFilePath);
-        try {
-          this.extractZipToDirectory(inputFilePath, extractedDocDirectory);
-        } catch (error3) {
-          throw new errors_1.DocumentMinificationError(`Error when extracting document: Failed to extract ${inputFilePath} to ${extractedDocDirectory}. Error: ${error3}`);
-        }
-        this.exportMediaToMediaDirAndReplace(extractedDocDirectory, mediaDir);
-        try {
-          this.createZipFromDirectory(extractedDocDirectory, minifiedDocFilePath);
-        } catch (error3) {
-          throw new errors_1.DocumentMinificationError(`Failed creating a zip file at ${minifiedDocFilePath}. Error: ${error3}`);
-        }
-        if (cleanup) {
-          try {
-            fsHelper_1.FsHelper.removeSyncRecursive(extractedDocDirectory);
-          } catch (error3) {
-            throw new errors_1.DocumentMinificationError(`Failed to delete directory ${extractedDocDirectory}. Error: ${error3}`);
-          }
-        }
-        const fileSize = fs4.statSync(minifiedDocFilePath).size;
-        if (fileSize > _DocumentMinifier.MINIFIED_DOC_SIZE_LIMIT_WARNING) {
-          console.error("The input file could not be minified below 5 MB, likely a media type is missing. This might cause the translation to fail.");
-        }
-        return minifiedDocFilePath;
-      }
-      deminifyDocument(inputFilePath, outputFilePath, cleanup = false) {
-        const extractedDocDirectory = this.getExtractedDocDirectory();
-        const mediaDir = this.getOriginalMediaDirectory();
-        if (!fs4.existsSync(extractedDocDirectory)) {
-          try {
-            fs4.mkdirSync(extractedDocDirectory);
-          } catch (error3) {
-            throw new errors_1.DocumentDeminificationError(`Error when deminifying, could not create directory at ${extractedDocDirectory}. Error: ${error3}`);
-          }
-        }
-        try {
-          this.extractZipToDirectory(inputFilePath, extractedDocDirectory);
-        } catch (error3) {
-          throw new errors_1.DocumentDeminificationError(`Error when extracting document: Failed to extract ${inputFilePath} to ${extractedDocDirectory}. Error: ${error3}`);
-        }
-        try {
-          this.replaceMediaInDir(extractedDocDirectory, mediaDir);
-        } catch (error3) {
-          throw new errors_1.DocumentDeminificationError(`Error when deminifying images. Error: ${error3}`);
-        }
-        try {
-          if (fs4.existsSync(outputFilePath)) {
-            fs4.unlinkSync(outputFilePath);
-          }
-          this.createZipFromDirectory(extractedDocDirectory, outputFilePath);
-        } catch (error3) {
-          throw new errors_1.DocumentMinificationError(`Failed creating a zip file at ${outputFilePath}. Error: ${error3}`);
-        }
-        if (cleanup) {
-          try {
-            fsHelper_1.FsHelper.removeSyncRecursive(this._tempDir);
-          } catch (error3) {
-            throw new errors_1.DocumentMinificationError(`Failed to delete directory ${extractedDocDirectory}. Error: ${error3}`);
-          }
-        }
-      }
-      /**
-       * Creates a temporary directory for use in the {@link DocumentMinifier}.
-       * Uses the system's temporary directory.
-       *
-       * @returns The path of the created temporary directory
-       * @throws {DocumentMinificationError} If the temporary directory could not be created
-       */
-      static createTemporaryDirectory() {
-        const tempDir = path.join(os5.tmpdir(), "document_minification_" + (0, crypto_1.randomUUID)());
-        if (fs4.existsSync(tempDir)) {
-          throw new errors_1.DocumentMinificationError(`Temporary directory already exists at ${tempDir}. Please try again.`);
-        }
-        try {
-          fs4.mkdirSync(tempDir);
-        } catch (error3) {
-          throw new errors_1.DocumentMinificationError(`Failed creating temporary directory at ${error3}`);
-        }
-        return tempDir;
-      }
-      /**
-       * Extracts a zip file to a given directory
-       * @param zippedDocumentPath The path to the zip file
-       * @param extractionDir The path to the directory where the contents of the zip file will be extracted to
-       */
-      extractZipToDirectory(zippedDocumentPath, extractionDir) {
-        if (!fs4.existsSync(extractionDir)) {
-          fs4.mkdirSync(extractionDir);
-        }
-        const zip = new adm_zip_1.default(zippedDocumentPath);
-        zip.extractAllTo(extractionDir, true);
-      }
-      /**
-       * Creates a zip file from a given directory.
-       * @param sourceDir The path to the directory that needs to be zipped
-       * @param outputPath The path to the output zip file
-       */
-      createZipFromDirectory(sourceDir, outputPath) {
-        const zip = new adm_zip_1.default();
-        zip.addLocalFolder(sourceDir);
-        zip.writeZip(outputPath);
-      }
-      /**
-       * Iterates through the inputDirectory and if it contains a supported media file, will export that media
-       * to the mediaDirectory and replace the media in the inputDirectory with a placeholder. The
-       * relative path will be preserved when moving the file to the mediaDirectory (e.g. a file located at
-       * "/inputDirectory/foo/bar.png" will be exported to "/mediaDirectory/foo/bar.png")
-       *
-       * @param inputDirectory The path to the input directory
-       * @param mediaDirectory The path to the directory where the supported media from inputDirectory will be exported to
-       * @throws {DocumentMinificationError} If a problem occurred when exporting the original media from inputDirectory to mediaDirectory
-       */
-      exportMediaToMediaDirAndReplace(inputDirectory, mediaDirectory) {
-        const files = fsHelper_1.FsHelper.readdirSyncRecursive(inputDirectory);
-        for (const file of files) {
-          const ext = path.extname(file).toLowerCase();
-          const isSupportedFile = _DocumentMinifier.SUPPORTED_MEDIA_FORMATS.includes(ext);
-          if (isSupportedFile) {
-            const filePath = path.join(inputDirectory, file);
-            const mediaPath = path.join(mediaDirectory, file);
-            try {
-              const mediaPathParentDir = path.dirname(mediaPath);
-              if (!fs4.existsSync(mediaPathParentDir)) {
-                fs4.mkdirSync(mediaPathParentDir, { recursive: true });
-              }
-              fs4.renameSync(filePath, mediaPath);
-              fs4.writeFileSync(filePath, _DocumentMinifier.MEDIA_PLACEHOLDER_TEXT);
-            } catch (error3) {
-              throw new errors_1.DocumentMinificationError("Error when exporting and replacing media files", error3);
-            }
-          }
-        }
-      }
-      /**
-       * Iterates through `mediaDirectory` and moves all files into the `inputDirectory` while preserving
-       * the relative paths. (e.g. /mediaDirectory/foo/bar.png will be moved to the path /inputDirectory/foo/bar.png
-       * and replace any file if it exists at that path. Any subdirectories in `mediaDirectory` will also be
-       * created in `inputDirectory`.
-       *
-       * @param inputDirectory The path to the input directory
-       * @param mediaDirectory The path to the directory where the original media lives. This media will be reinserted back and replace any
-       * placeholder media.
-       * @throws {DocumentMinificationError} If a problem occurred when trying to reinsert the media
-       */
-      replaceMediaInDir(inputDirectory, mediaDirectory) {
-        if (!fs4.existsSync(mediaDirectory)) {
-          return;
-        }
-        const filesAndDirs = fsHelper_1.FsHelper.readdirSyncRecursive(mediaDirectory);
-        const files = filesAndDirs.filter((file) => {
-          const ext = path.extname(file).toLowerCase();
-          const isSupportedFile = _DocumentMinifier.SUPPORTED_MEDIA_FORMATS.includes(ext);
-          return isSupportedFile;
-        });
-        for (const file of files) {
-          const mediaPath = path.join(mediaDirectory, file);
-          const inputPath = path.join(inputDirectory, file);
-          const inputPathParentDir = path.dirname(inputPath);
-          if (!fs4.existsSync(inputPathParentDir)) {
-            try {
-              fs4.mkdirSync(inputPathParentDir, { recursive: true });
-            } catch (error3) {
-              throw new errors_1.DocumentMinificationError(`Error when reinserting media. Failed to create directory at ${inputPathParentDir}.`, error3);
-            }
-          }
-          try {
-            if (fs4.existsSync(inputPath)) {
-              fs4.unlinkSync(inputPath);
-            }
-            fs4.renameSync(mediaPath, inputPath);
-          } catch (error3) {
-            throw new errors_1.DocumentMinificationError(`Error when reinserting media. Failed to move media back to ${inputPath}`, error3);
-          }
-        }
-      }
-    };
-    exports2.DocumentMinifier = DocumentMinifier;
-    DocumentMinifier.SUPPORTED_DOCUMENT_TYPES = [".pptx", ".docx"];
-    DocumentMinifier.SUPPORTED_MEDIA_FORMATS = [
-      // Image formats
-      ".png",
-      ".jpg",
-      ".jpeg",
-      ".emf",
-      ".bmp",
-      ".tiff",
-      ".wdp",
-      ".svg",
-      ".gif",
-      // Video formats
-      // Taken from https://support.microsoft.com/en-gb/office/video-and-audio-file-formats-supported-in-powerpoint-d8b12450-26db-4c7b-a5c1-593d3418fb59
-      ".mp4",
-      ".asf",
-      ".avi",
-      ".m4v",
-      ".mpg",
-      ".mpeg",
-      ".wmv",
-      ".mov",
-      // Audio formats, taken from the same URL as video
-      ".aiff",
-      ".au",
-      ".mid",
-      ".midi",
-      ".mp3",
-      ".m4a",
-      ".wav",
-      ".wma"
-    ];
-    DocumentMinifier.EXTRACTED_DOC_DIR_NAME = "extracted_doc";
-    DocumentMinifier.ORIGINAL_MEDIA_DIR_NAME = "original_media";
-    DocumentMinifier.MINIFIED_DOC_FILE_BASE_NAME = "minifiedDoc";
-    DocumentMinifier.MINIFIED_DOC_SIZE_LIMIT_WARNING = 5e6;
-    DocumentMinifier.MEDIA_PLACEHOLDER_TEXT = "DeepL Media Placeholder";
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/translator.js
-var require_translator = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/translator.js"(exports2) {
-    "use strict";
-    var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      var desc = Object.getOwnPropertyDescriptor(m3, k5);
-      if (!desc || ("get" in desc ? !m3.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m3[k5];
-        } };
-      }
-      Object.defineProperty(o3, k22, desc);
-    }) : (function(o3, m3, k5, k22) {
-      if (k22 === void 0) k22 = k5;
-      o3[k22] = m3[k5];
-    }));
-    var __setModuleDefault = exports2 && exports2.__setModuleDefault || (Object.create ? (function(o3, v) {
-      Object.defineProperty(o3, "default", { enumerable: true, value: v });
-    }) : function(o3, v) {
-      o3["default"] = v;
-    });
-    var __importStar = exports2 && exports2.__importStar || function(mod) {
-      if (mod && mod.__esModule) return mod;
-      var result = {};
-      if (mod != null) {
-        for (var k5 in mod) if (k5 !== "default" && Object.prototype.hasOwnProperty.call(mod, k5)) __createBinding(result, mod, k5);
-      }
-      __setModuleDefault(result, mod);
-      return result;
-    };
-    var __importDefault = exports2 && exports2.__importDefault || function(mod) {
-      return mod && mod.__esModule ? mod : { "default": mod };
-    };
-    Object.defineProperty(exports2, "__esModule", { value: true });
-    exports2.Translator = exports2.checkStatusCode = void 0;
-    var client_1 = require_client2();
-    var errors_1 = require_errors2();
-    var glossaryEntries_1 = require_glossaryEntries();
-    var parsing_1 = require_parsing();
-    var utils_1 = require_utils3();
-    var fs4 = __importStar(require("fs"));
-    var http_1 = require("http");
-    var path_1 = __importDefault(require("path"));
-    var url_1 = require("url");
-    var util = __importStar(require("util"));
-    var documentMinifier_1 = require_documentMinifier();
-    function createStatusCodeError(statusCode, message, content, usingGlossary, inDocumentDownload) {
-      switch (statusCode) {
-        case 401:
-        case 403:
-          return new errors_1.AuthorizationError(`Authorization failure, check auth_key${message}`);
-        case 456:
-          return new errors_1.QuotaExceededError(`Quota for this billing period has been exceeded${message}`);
-        case 404:
-          if (usingGlossary)
-            return new errors_1.GlossaryNotFoundError(`Glossary not found${message}`);
-          return new errors_1.NotFoundError(`Not found${message}`);
-        case 400:
-          return new errors_1.DeepLError(`Bad request${message}`);
-        case 429:
-          return new errors_1.TooManyRequestsError(`Too many requests, DeepL servers are currently experiencing high load${message}`);
-        case 503:
-          if (inDocumentDownload) {
-            return new errors_1.DocumentNotReadyError(`Document not ready${message}`);
-          } else {
-            return new errors_1.DeepLError(`Service unavailable${message}`);
-          }
-        default: {
-          const statusName = http_1.STATUS_CODES[statusCode] || "Unknown";
-          return new errors_1.DeepLError(`Unexpected status code: ${statusCode} ${statusName}${message}, content: ${content}`);
-        }
-      }
-    }
-    async function checkStatusCode(statusCode, content, usingGlossary = false, inDocumentDownload = false) {
-      if (200 <= statusCode && statusCode < 300)
-        return;
-      if (content instanceof http_1.IncomingMessage) {
-        try {
-          content = await (0, utils_1.streamToString)(content);
-        } catch (e5) {
-          content = `Error occurred while reading response: ${e5}`;
-        }
-      }
-      let message = "";
-      try {
-        const jsonObj = JSON.parse(content);
-        if (jsonObj.message !== void 0) {
-          message += `, message: ${jsonObj.message}`;
-        }
-        if (jsonObj.detail !== void 0) {
-          message += `, detail: ${jsonObj.detail}`;
-        }
-      } catch (error4) {
-        message = ", " + content;
-      }
-      const error3 = createStatusCodeError(statusCode, message, content, usingGlossary, inDocumentDownload);
-      error3.httpStatusCode = statusCode;
-      error3.shouldRetry = statusCode === 429 || statusCode >= 500;
-      throw error3;
-    }
-    exports2.checkStatusCode = checkStatusCode;
-    var Translator2 = class {
-      /**
-       * Construct a Translator object wrapping the DeepL API using your authentication key.
-       * This does not connect to the API, and returns immediately.
-       * @param authKey Authentication key as specified in your account.
-       * @param options Additional options controlling Translator behavior.
-       */
-      constructor(authKey, options) {
-        if ((0, utils_1.isString)(authKey))
-          authKey = authKey.trim();
-        if (!(0, utils_1.isString)(authKey) || authKey.length === 0) {
-          throw new errors_1.DeepLError("authKey must be a non-empty string");
-        }
-        let serverUrl;
-        if ((options === null || options === void 0 ? void 0 : options.serverUrl) !== void 0) {
-          serverUrl = options.serverUrl;
-        } else if ((0, utils_1.isFreeAccountAuthKey)(authKey)) {
-          serverUrl = "https://api-free.deepl.com";
-        } else {
-          serverUrl = "https://api.deepl.com";
-        }
-        const headers = (0, client_1.buildRequestHeaders)(authKey, options);
-        this.httpClient = (0, client_1.createHttpClient)(serverUrl, headers, options);
-        this.storageHttpClient = (0, client_1.createHttpClient)(serverUrl, { "User-Agent": headers["User-Agent"] }, options);
-      }
-      /**
-       * Queries character and document usage during the current billing period.
-       * @return Fulfills with Usage object on success.
-       */
-      async getUsage() {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v2/usage");
-        await checkStatusCode(statusCode, content);
-        return (0, parsing_1.parseUsage)(content);
-      }
-      /**
-       * Queries source languages supported by DeepL API.
-       * @return Fulfills with array of Language objects containing available source languages.
-       */
-      async getSourceLanguages() {
-        const data = new url_1.URLSearchParams({ resource: "translate_text" });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
-          data
-        });
-        await checkStatusCode(statusCode, content);
-        return (0, parsing_1.parseSourceLanguageArrayV3)(content);
-      }
-      /**
-       * Queries target languages supported by DeepL API.
-       * @return Fulfills with array of Language objects containing available target languages.
-       */
-      async getTargetLanguages() {
-        const data = new url_1.URLSearchParams({ resource: "translate_text" });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
-          data
-        });
-        await checkStatusCode(statusCode, content);
-        return (0, parsing_1.parseTargetLanguageArrayV3)(content);
-      }
-      /**
-       * Queries language pairs supported for glossaries by DeepL API.
-       * @return Fulfills with an array of GlossaryLanguagePair objects containing languages supported for glossaries.
-       */
-      async getGlossaryLanguagePairs() {
-        const data = new url_1.URLSearchParams({ resource: "glossary" });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
-          data
-        });
-        await checkStatusCode(statusCode, content);
-        return (0, parsing_1.parseGlossaryLanguagePairArrayV3)(content);
-      }
-      /**
-       * Translates specified text string or array of text strings into the target language.
-       * @param texts Text string or array of strings containing input text(s) to translate.
-       * @param sourceLang Language code of input text language, or null to use auto-detection.
-       * @param targetLang Language code of language to translate into.
-       * @param options Optional TranslateTextOptions object containing additional options controlling translation.
-       * @return Fulfills with a TextResult object or an array of TextResult objects corresponding to input texts; use the `TextResult.text` property to access the translated text.
-       */
-      async translateText(texts, sourceLang, targetLang, options) {
-        var _a2;
-        const data = (0, utils_1.buildURLSearchParams)(sourceLang, targetLang, options === null || options === void 0 ? void 0 : options.formality, options === null || options === void 0 ? void 0 : options.glossary, options === null || options === void 0 ? void 0 : options.glossaryIds);
-        data.append("show_billed_characters", "1");
-        const singular = (0, utils_1.appendTextsAndReturnIsSingular)(data, texts);
-        (0, utils_1.validateAndAppendTextOptions)(data, options);
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const translatePath = (_a2 = options === null || options === void 0 ? void 0 : options.__path) !== null && _a2 !== void 0 ? _a2 : "/v2/translate";
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", translatePath, { data });
-        await checkStatusCode(statusCode, content);
-        const textResults = (0, parsing_1.parseTextResultArray)(content);
-        return singular ? textResults[0] : textResults;
-      }
-      /**
-       * Uploads specified document to DeepL to translate into given target language, waits for
-       * translation to complete, then downloads translated document to specified output path.
-       * @param inputFile String containing file path of document to be translated, or a Stream,
-       *     Buffer, or FileHandle containing file data. Note: unless file path is used, then
-       *     `options.filename` must be specified. For a file path, `options.filename` defaults to
-       *     the path's base name.
-       * @param outputFile String containing file path to create translated document, or Stream or
-       *     FileHandle to write translated document content.
-       * @param sourceLang Language code of input document, or null to use auto-detection.
-       * @param targetLang Language code of language to translate into.
-       * @param options Optional DocumentTranslateOptions object containing additional options controlling translation.
-       * @return Fulfills with a DocumentStatus object for the completed translation. You can use the
-       *     billedCharacters property to check how many characters were billed for the document.
-       * @throws {Error} The Node error (`EEXIST`, `ENOENT`, `EACCES`) if a file already exists at
-       *     the output file path or the output directory is missing or not writable; no request is
-       *     sent.
-       * @throws {DocumentMinificationError} If minifying the input document fails.
-       * @throws {DocumentTranslationError} If any other error occurs, including an input file path
-       *     that cannot be read (checked before any request), upload, translation or download. The
-       *     `documentHandle` property of the error may be used to recover the document, and
-       *     `httpStatusCode` and `shouldRetry` are copied from a DeepLError cause.
-       */
-      async translateDocument(inputFile, outputFile, sourceLang, targetLang, options) {
-        var _a2;
-        let onError;
-        let outputHandle;
-        if ((0, utils_1.isString)(outputFile)) {
-          const createdHandle = await fs4.promises.open(outputFile, "wx");
-          outputHandle = createdHandle;
-          onError = async () => {
-            try {
-              await createdHandle.close();
-              await util.promisify(fs4.unlink)(outputFile);
-            } catch {
-            }
-          };
-        } else {
-          outputHandle = outputFile;
-        }
-        let documentHandle = void 0;
-        let minificationFailed = false;
-        try {
-          if ((0, utils_1.isString)(inputFile)) {
-            await fs4.promises.access(inputFile, fs4.constants.R_OK);
-          }
-          const documentMinifier = new documentMinifier_1.DocumentMinifier();
-          const inputExt = (0, utils_1.isString)(inputFile) ? path_1.default.extname(inputFile).slice(1).toLowerCase() : "";
-          const willMinify = ((_a2 = options === null || options === void 0 ? void 0 : options.enableDocumentMinification) !== null && _a2 !== void 0 ? _a2 : false) && (0, utils_1.isString)(inputFile) && documentMinifier_1.DocumentMinifier.canMinifyFile(inputFile) && (0, utils_1.isString)(outputFile) && ((options === null || options === void 0 ? void 0 : options.outputFormat) === void 0 || options.outputFormat.toLowerCase() === inputExt);
-          let fileToUpload = inputFile;
-          if (willMinify) {
-            minificationFailed = true;
-            fileToUpload = documentMinifier.minifyDocument(inputFile, true);
-            minificationFailed = false;
-          }
-          documentHandle = await this.translateDocumentUpload(fileToUpload, sourceLang, targetLang, options);
-          const status = await this.translateDocumentWaitUntilDone(documentHandle, {
-            timeoutMs: options === null || options === void 0 ? void 0 : options.timeoutMs
-          });
-          await this.translateDocumentDownload(documentHandle, outputHandle);
-          if (willMinify) {
-            documentMinifier.deminifyDocument(outputFile, outputFile, true);
-          }
-          return status;
-        } catch (errorUnknown) {
-          if (onError)
-            await onError();
-          if (minificationFailed)
-            throw errorUnknown;
-          const error3 = errorUnknown instanceof Error || util.types.isNativeError(errorUnknown) ? errorUnknown : void 0;
-          const message = "Error occurred while translating document: " + ((error3 === null || error3 === void 0 ? void 0 : error3.message) ? error3 === null || error3 === void 0 ? void 0 : error3.message : errorUnknown);
-          throw new errors_1.DocumentTranslationError(message, documentHandle, error3);
-        }
-      }
-      /**
-       * Uploads specified document to DeepL to translate into target language, and returns handle associated with the document.
-       * @param inputFile String containing file path, stream containing file data, or FileHandle.
-       *     Note: if a Buffer, Stream, or FileHandle is used, then `options.filename` must be specified.
-       *     For a file path, `options.filename` defaults to the path's base name.
-       * @param sourceLang Language code of input document, or null to use auto-detection.
-       * @param targetLang Language code of language to translate into.
-       * @param options Optional DocumentTranslateOptions object containing additional options controlling translation.
-       * @return Fulfills with DocumentHandle associated with the in-progress translation.
-       */
-      async translateDocumentUpload(inputFile, sourceLang, targetLang, options) {
-        var _a2;
-        if ((0, utils_1.isString)(inputFile)) {
-          const buffer = await fs4.promises.readFile(inputFile);
-          return this.internalUploadDocument(buffer, sourceLang, targetLang, (_a2 = options === null || options === void 0 ? void 0 : options.filename) !== null && _a2 !== void 0 ? _a2 : path_1.default.basename(inputFile), options);
-        } else {
-          if ((options === null || options === void 0 ? void 0 : options.filename) === void 0) {
-            throw new errors_1.DeepLError("options.filename must be specified unless using input file path");
-          }
-          if (inputFile instanceof fs4.ReadStream) {
-            const buffer = await (0, utils_1.streamToBuffer)(inputFile);
-            return this.internalUploadDocument(buffer, sourceLang, targetLang, options.filename, options);
-          } else if (inputFile instanceof Buffer) {
-            return this.internalUploadDocument(inputFile, sourceLang, targetLang, options.filename, options);
-          } else {
-            const buffer = await inputFile.readFile();
-            const handle = await this.internalUploadDocument(buffer, sourceLang, targetLang, options.filename, options);
-            await inputFile.close();
-            return handle;
-          }
-        }
-      }
-      /**
-       * Uploads specified document to DeepL to translate into target language, and returns handle associated with the document.
-       * @deprecated Use {@link translateDocumentUpload} instead. Will be removed in the next major version.
-       */
-      async uploadDocument(inputFile, sourceLang, targetLang, options) {
-        return this.translateDocumentUpload(inputFile, sourceLang, targetLang, options);
-      }
-      /**
-       * Retrieves the status of the document translation associated with the given document handle.
-       * @param handle Document handle associated with document.
-       * @return Fulfills with a DocumentStatus giving the document translation status.
-       */
-      async translateDocumentGetStatus(handle) {
-        const data = new url_1.URLSearchParams({ document_key: handle.documentKey });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v2/document/${encodeURIComponent(handle.documentId)}`, { data });
-        await checkStatusCode(statusCode, content, false, true);
-        return (0, parsing_1.parseDocumentStatus)(content);
-      }
-      /**
-       * Retrieves the status of the document translation associated with the given document handle.
-       * @deprecated Use {@link translateDocumentGetStatus} instead. Will be removed in the next major version.
-       */
-      async getDocumentStatus(handle) {
-        return this.translateDocumentGetStatus(handle);
-      }
-      /**
-       * Downloads the translated document associated with the given document handle to the specified output file path or stream.handle.
-       * @param handle Document handle associated with document.
-       * @param outputFile String containing output file path, or Stream or FileHandle to store file data.
-       * @return Fulfills with undefined, or rejects if the document translation has not been completed.
-       * @throws {DocumentNotReadyError} If the document translation has not completed yet.
-       * @throws {ConnectionError} If the connection fails while the document is downloaded.
-       * @throws {Error} If the output file path already exists or cannot be created; this happens
-       *     before any request is sent.
-       */
-      async translateDocumentDownload(handle, outputFile) {
-        if ((0, utils_1.isString)(outputFile)) {
-          const fd = await util.promisify(fs4.open)(outputFile, "wx");
-          const fileStream = fs4.createWriteStream(outputFile, { fd });
-          const streamClosed = new Promise((resolve) => fileStream.once("close", resolve));
-          try {
-            await this.internalDownloadDocument(handle, fileStream);
-            await streamClosed;
-          } catch (e5) {
-            fileStream.destroy();
-            await streamClosed;
-            await fs4.promises.unlink(outputFile).catch(() => void 0);
-            throw e5;
-          }
-        } else if (outputFile instanceof fs4.WriteStream) {
-          return this.internalDownloadDocument(handle, outputFile);
-        } else {
-          const dummyFilePath = "";
-          const outputStream = fs4.createWriteStream(dummyFilePath, { fd: outputFile.fd });
-          await this.internalDownloadDocument(handle, outputStream);
-          try {
-            await outputFile.close();
-          } catch {
-          }
-        }
-      }
-      /**
-       * Downloads the translated document associated with the given document handle.
-       * @deprecated Use {@link translateDocumentDownload} instead. Will be removed in the next major version.
-       */
-      async downloadDocument(handle, outputFile) {
-        return this.translateDocumentDownload(handle, outputFile);
-      }
-      /**
-       * Polls the status of the given document translation every 5 seconds until it completes.
-       * Statuses this library does not know are polled through.
-       * @param handle {DocumentHandle} Handle to the document translation.
-       * @param options {WaitOptions} Optional `timeoutMs`: maximum time to wait in milliseconds.
-       * @return Fulfills with the final DocumentStatus when the document translation completes
-       * successfully, rejects with a DeepLError if the translation fails, the timeout expires or a
-       * communication error occurs.
-       */
-      async translateDocumentWaitUntilDone(handle, options) {
-        const timeoutMs = options === null || options === void 0 ? void 0 : options.timeoutMs;
-        const deadline = timeoutMs !== void 0 ? Date.now() + timeoutMs : void 0;
-        let status = await this.translateDocumentGetStatus(handle);
-        while (!status.done() && status.ok()) {
-          let sleepMs = 5e3;
-          if (deadline !== void 0) {
-            const remainingMs = deadline - Date.now();
-            if (remainingMs <= 0) {
-              throw new errors_1.DeepLError(`Timeout of ${timeoutMs}ms exceeded for document translation`);
-            }
-            sleepMs = Math.min(sleepMs, remainingMs);
-          }
-          await (0, utils_1.timeout)(sleepMs);
-          (0, utils_1.logInfo)(`Rechecking document translation status after sleeping for ${sleepMs} ms.`);
-          status = await this.translateDocumentGetStatus(handle);
-        }
-        if (!status.ok()) {
-          const message = status.errorMessage || "unknown error";
-          throw new errors_1.DeepLError(message);
-        }
-        return status;
-      }
-      /**
-       * Returns a promise that resolves when the given document translation completes, or rejects if
-       * there was an error communicating with the DeepL API or the document translation failed.
-       * @param handle {DocumentHandle} Handle to the document translation.
-       * @return Fulfills with input DocumentHandle and DocumentStatus when the document translation
-       * completes successfully, rejects if translation fails or a communication error occurs.
-       * @deprecated Use {@link translateDocumentWaitUntilDone} instead, which resolves with the
-       * DocumentStatus. This method will be removed in the next major version.
-       */
-      async isDocumentTranslationComplete(handle) {
-        const status = await this.translateDocumentWaitUntilDone(handle);
-        return { handle, status };
-      }
-      /**
-       * Creates a new glossary on the DeepL server with given name, languages, and entries.
-       * @param name User-defined name to assign to the glossary.
-       * @param sourceLang Language code of the glossary source terms.
-       * @param targetLang Language code of the glossary target terms.
-       * @param entries The source- & target-term pairs to add to the glossary.
-       * @return Fulfills with a GlossaryInfo containing details about the created glossary.
-       */
-      async createGlossary(name, sourceLang, targetLang, entries) {
-        if (Object.keys(entries.entries()).length === 0) {
-          throw new errors_1.DeepLError("glossary entries must not be empty");
-        }
-        const tsv = entries.toTsv();
-        return this.internalCreateGlossary(name, sourceLang, targetLang, "tsv", tsv);
-      }
-      /**
-       * Creates a new glossary on DeepL server with given name, languages, and CSV data.
-       * @param name User-defined name to assign to the glossary.
-       * @param sourceLang Language code of the glossary source terms.
-       * @param targetLang Language code of the glossary target terms.
-       * @param csvFile String containing the path of the CSV file to be translated, or a Stream,
-       *     Buffer, or a FileHandle containing CSV file content.
-       * @return Fulfills with a GlossaryInfo containing details about the created glossary.
-       */
-      async createGlossaryWithCsv(name, sourceLang, targetLang, csvFile) {
-        let csvContent;
-        if ((0, utils_1.isString)(csvFile)) {
-          csvContent = (await fs4.promises.readFile(csvFile)).toString();
-        } else if (csvFile instanceof fs4.ReadStream) {
-          csvContent = (await (0, utils_1.streamToBuffer)(csvFile)).toString();
-        } else if (csvFile instanceof Buffer) {
-          csvContent = csvFile.toString();
-        } else {
-          csvContent = (await csvFile.readFile()).toString();
-          await csvFile.close();
-        }
-        return this.internalCreateGlossary(name, sourceLang, targetLang, "csv", csvContent);
-      }
-      /**
-       * Gets information about an existing glossary.
-       * @param glossaryId Glossary ID of the glossary.
-       * @return Fulfills with a GlossaryInfo containing details about the glossary.
-       */
-      async getGlossary(glossaryId) {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v2/glossaries/${glossaryId}`);
-        await checkStatusCode(statusCode, content, true);
-        return (0, parsing_1.parseGlossaryInfo)(content);
-      }
-      /**
-       * Gets information about all existing glossaries.
-       * @return Fulfills with an array of GlossaryInfos containing details about all existing glossaries.
-       */
-      async listGlossaries() {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v2/glossaries");
-        await checkStatusCode(statusCode, content, true);
-        return (0, parsing_1.parseGlossaryInfoList)(content);
-      }
-      /**
-       * Retrieves the entries stored with the glossary with the given glossary ID or GlossaryInfo.
-       * @param glossary Glossary ID or GlossaryInfo of glossary to retrieve entries of.
-       * @return Fulfills with GlossaryEntries holding the glossary entries.
-       */
-      async getGlossaryEntries(glossary) {
-        glossary = (0, utils_1.isString)(glossary) ? glossary : glossary.glossaryId;
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v2/glossaries/${glossary}/entries`);
-        await checkStatusCode(statusCode, content, true);
-        return new glossaryEntries_1.GlossaryEntries({ tsv: content });
-      }
-      /**
-       * Deletes the glossary with the given glossary ID or GlossaryInfo.
-       * @param glossary Glossary ID or GlossaryInfo of glossary to be deleted.
-       * @return Fulfills with undefined when the glossary is deleted.
-       */
-      async deleteGlossary(glossary) {
-        glossary = (0, utils_1.isString)(glossary) ? glossary : glossary.glossaryId;
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v2/glossaries/${glossary}`);
-        await checkStatusCode(statusCode, content, true);
-      }
-      /**
-       * Upload given stream for document translation and returns document handle.
-       * @private
-       */
-      async internalUploadDocument(fileBuffer, sourceLang, targetLang, filename, options) {
-        const data = (0, utils_1.buildURLSearchParams)(sourceLang, targetLang, options === null || options === void 0 ? void 0 : options.formality, options === null || options === void 0 ? void 0 : options.glossary, options === null || options === void 0 ? void 0 : options.glossaryIds);
-        const hasGlossary = (options === null || options === void 0 ? void 0 : options.glossary) !== void 0 || (options === null || options === void 0 ? void 0 : options.glossaryIds) !== void 0 && options.glossaryIds.length > 0;
-        if (hasGlossary && sourceLang === null) {
-          throw new errors_1.DeepLError("sourceLang is required if using a glossary");
-        }
-        (0, utils_1.appendStyleAndTranslationMemoryOptions)(data, options !== null && options !== void 0 ? options : {});
-        if ((options === null || options === void 0 ? void 0 : options.outputFormat) !== void 0) {
-          data.append("output_format", options.outputFormat);
-        }
-        if ((options === null || options === void 0 ? void 0 : options.enableWatermark) !== void 0) {
-          data.append("enable_watermark", String(options.enableWatermark));
-        }
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/document", {
-          data,
-          fileBuffer,
-          filename
-        });
-        await checkStatusCode(statusCode, content);
-        return (0, parsing_1.parseDocumentHandle)(content);
-      }
-      /**
-       * Download translated document associated with specified handle to given stream.
-       * @private
-       */
-      async internalDownloadDocument(handle, outputStream) {
-        const data = new url_1.URLSearchParams({ document_key: handle.documentKey });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v2/document/${encodeURIComponent(handle.documentId)}/result`, { data }, true);
-        await checkStatusCode(statusCode, content, false, true);
-        return (0, utils_1.pipeToStream)(content, outputStream);
-      }
-      /**
-       * Create glossary with given details.
-       * @private
-       */
-      async internalCreateGlossary(name, sourceLang, targetLang, entriesFormat, entries) {
-        sourceLang = (0, utils_1.nonRegionalLanguageCode)(sourceLang);
-        targetLang = (0, utils_1.nonRegionalLanguageCode)(targetLang);
-        if (!(0, utils_1.isString)(name) || name.length === 0) {
-          throw new errors_1.DeepLError("glossary name must be a non-empty string");
-        }
-        const data = new url_1.URLSearchParams({
-          name,
-          source_lang: sourceLang,
-          target_lang: targetLang,
-          entries_format: entriesFormat,
-          entries
-        });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/glossaries", { data });
-        await checkStatusCode(statusCode, content, true);
-        return (0, parsing_1.parseGlossaryInfo)(content);
-      }
-    };
-    exports2.Translator = Translator2;
-  }
-});
-
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/adminClient.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/adminClient.js
 var require_adminClient = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/adminClient.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/adminClient.js"(exports2) {
     "use strict";
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DeepLAdminClient = void 0;
     var client_1 = require_client2();
     var errors_1 = require_errors2();
     var parsing_1 = require_parsing();
-    var translator_1 = require_translator();
     var utils_1 = require_utils3();
     var url_1 = require("url");
     var DeepLAdminClient = class _DeepLAdminClient {
@@ -45963,15 +42068,15 @@ var require_adminClient = __commonJS({
        * This does not connect to the API, and returns immediately.
        * @param adminKey Admin API key as specified in your account.
        * @param options Additional options controlling client behavior.
+       * @throws {ArgumentError} If adminKey is empty, or an option is invalid: serverUrl is not an
+       *     absolute http/https URL, or maxRetries is not a non-negative integer.
        */
       constructor(adminKey, options) {
-        var _a2;
-        if ((0, utils_1.isString)(adminKey))
-          adminKey = adminKey.trim();
-        if (!(0, utils_1.isString)(adminKey) || adminKey.length === 0) {
+        adminKey = adminKey.trim();
+        if (adminKey.length === 0) {
           throw new errors_1.ArgumentError("adminKey must be a non-empty string");
         }
-        this.httpClient = (0, client_1.createHttpClient)((_a2 = options === null || options === void 0 ? void 0 : options.serverUrl) !== null && _a2 !== void 0 ? _a2 : "https://api.deepl.com", (0, client_1.buildRequestHeaders)(adminKey, options), options);
+        this.httpClient = (0, client_1.createHttpClient)(options?.serverUrl ?? "https://api.deepl.com", (0, client_1.buildRequestHeaders)(adminKey, options), options);
       }
       /**
        * Retrieves usage statistics of the organization within the given date range. Dates are UTC
@@ -45983,15 +42088,19 @@ var require_adminClient = __commonJS({
        * @param endDate End date of the report, in the same format as startDate.
        * @param groupBy Optional grouping of the usage by key ('key') or by key and day
        *     ('key_and_day'); not sent if omitted.
-       * @throws {ArgumentError} If a date is not a valid Date or 'YYYY-MM-DD' string.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @throws {ArgumentError} If a date is an invalid Date or a string that is not a 'YYYY-MM-DD' date.
        * @return Fulfills with an AdminUsageReport.
        */
-      async getUsageAnalytics(startDate, endDate, groupBy) {
+      async getUsageAnalytics(startDate, endDate, groupBy, options) {
         const data = _DeepLAdminClient.dateRangeParams(startDate, endDate);
         if (groupBy !== void 0) {
           data.append("group_by", groupBy);
         }
-        const content = await this.request("GET", "/v2/admin/analytics", { data });
+        const content = await this.request("GET", "/v2/admin/analytics", {
+          data,
+          signal: options?.signal
+        });
         return (0, parsing_1.parseAdminUsageReport)(content);
       }
       /**
@@ -46007,10 +42116,11 @@ var require_adminClient = __commonJS({
        * @param aggregateBy Optional aggregation over the whole period ('period', the API default) or
        *     by day ('day'); not sent if omitted.
        * @param page Optional page number, from the `nextPage` value of a previous report.
-       * @throws {ArgumentError} If a date is not a valid Date or 'YYYY-MM-DD' string.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @throws {ArgumentError} If a date is an invalid Date or a string that is not a 'YYYY-MM-DD' date.
        * @return Fulfills with a CustomTagUsageReport.
        */
-      async getCustomTagUsageAnalytics(startDate, endDate, aggregateBy, page) {
+      async getCustomTagUsageAnalytics(startDate, endDate, aggregateBy, page, options) {
         const data = _DeepLAdminClient.dateRangeParams(startDate, endDate);
         if (aggregateBy !== void 0) {
           data.append("aggregate_by", aggregateBy);
@@ -46018,7 +42128,10 @@ var require_adminClient = __commonJS({
         if (page !== void 0) {
           data.append("page", String(page));
         }
-        const content = await this.request("GET", "/v2/admin/analytics/custom-tags", { data });
+        const content = await this.request("GET", "/v2/admin/analytics/custom-tags", {
+          data,
+          signal: options?.signal
+        });
         return (0, parsing_1.parseCustomTagUsageReport)(content);
       }
       /**
@@ -46029,21 +42142,25 @@ var require_adminClient = __commonJS({
        */
       async createDeveloperKey(options) {
         const jsonBody = {};
-        if ((options === null || options === void 0 ? void 0 : options.label) !== void 0) {
+        if (options?.label !== void 0) {
           jsonBody.label = options.label;
         }
         const content = await this.request("POST", "/v2/admin/developer-keys", {
           jsonBody: _DeepLAdminClient.withExtraBodyParameters(jsonBody, options),
-          retryOnlyUnprocessed: true
+          retryOnlyUnprocessed: true,
+          signal: options?.signal
         });
         return (0, parsing_1.parseDeveloperKey)(content);
       }
       /**
        * Retrieves all developer keys of the organization, including deactivated ones.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @return Fulfills with an array of DeveloperKey objects.
        */
-      async listDeveloperKeys() {
-        const content = await this.request("GET", "/v2/admin/developer-keys");
+      async listDeveloperKeys(options) {
+        const content = await this.request("GET", "/v2/admin/developer-keys", {
+          signal: options?.signal
+        });
         return (0, parsing_1.parseDeveloperKeyList)(content);
       }
       /**
@@ -46078,33 +42195,33 @@ var require_adminClient = __commonJS({
       async setDeveloperKeyUsageLimits(key, limits, options) {
         const keyId = _DeepLAdminClient.keyId(key);
         const limitsBody = {};
-        if ((limits === null || limits === void 0 ? void 0 : limits.characters) !== void 0) {
+        if (limits?.characters !== void 0) {
           limitsBody.characters = limits.characters;
         }
-        if ((limits === null || limits === void 0 ? void 0 : limits.speechToTextMilliseconds) !== void 0) {
+        if (limits?.speechToTextMilliseconds !== void 0) {
           limitsBody.speech_to_text_milliseconds = limits.speechToTextMilliseconds;
         }
-        if ((limits === null || limits === void 0 ? void 0 : limits.speechToSpeechMilliseconds) !== void 0) {
+        if (limits?.speechToSpeechMilliseconds !== void 0) {
           limitsBody.speech_to_speech_milliseconds = limits.speechToSpeechMilliseconds;
         }
         return this.putDeveloperKey("limits", { key_id: keyId, ...limitsBody }, options);
       }
       async putDeveloperKey(action, jsonBody, options) {
         const content = await this.request("PUT", `/v2/admin/developer-keys/${action}`, {
-          jsonBody: _DeepLAdminClient.withExtraBodyParameters(jsonBody, options)
+          jsonBody: _DeepLAdminClient.withExtraBodyParameters(jsonBody, options),
+          signal: options?.signal
         });
         return (0, parsing_1.parseDeveloperKey)(content);
       }
       static withExtraBodyParameters(jsonBody, options) {
-        const extraBodyParameters = (0, utils_1.resolveExtraBodyParameters)(options);
-        return extraBodyParameters === void 0 ? jsonBody : { ...jsonBody, ...extraBodyParameters };
+        return (0, utils_1.mergeExtraBodyParameters)(jsonBody, options?.extraBodyParameters);
       }
       async request(method, url, options) {
         const { statusCode, content } = await this.httpClient.sendRequestWithBackoff(method, url, options);
         try {
-          await (0, translator_1.checkStatusCode)(statusCode, content);
+          await (0, utils_1.checkStatusCode)(statusCode, content);
         } catch (error3) {
-          if ((options === null || options === void 0 ? void 0 : options.retryOnlyUnprocessed) && error3 instanceof errors_1.DeepLError) {
+          if (options?.retryOnlyUnprocessed && error3 instanceof errors_1.DeepLError) {
             error3.shouldRetry = statusCode === 429;
           }
           throw error3;
@@ -46124,14 +42241,14 @@ var require_adminClient = __commonJS({
           }
           return date2;
         }
-        if (!(date2 instanceof Date) || isNaN(date2.getTime())) {
+        if (isNaN(date2.getTime())) {
           throw new errors_1.ArgumentError("Invalid date, expected a valid Date or a YYYY-MM-DD string");
         }
         return date2.toISOString().substring(0, 10);
       }
       static keyId(key) {
-        const keyId = (0, utils_1.isString)(key) ? key : key === null || key === void 0 ? void 0 : key.keyId;
-        if (!(0, utils_1.isString)(keyId) || keyId.length === 0) {
+        const keyId = (0, utils_1.isString)(key) ? key : key?.keyId;
+        if (!keyId) {
           throw new errors_1.ArgumentError("key must be a non-empty key ID or a DeveloperKey");
         }
         return keyId;
@@ -46141,9 +42258,9 @@ var require_adminClient = __commonJS({
   }
 });
 
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/deeplClient.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/deeplClient.js
 var require_deeplClient = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/deeplClient.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/deeplClient.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
       if (k22 === void 0) k22 = k5;
@@ -46174,7 +42291,7 @@ var require_deeplClient = __commonJS({
     };
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.DeepLClient = exports2.WritingTone = exports2.WritingStyle = void 0;
-    var translator_1 = require_translator();
+    var client_1 = require_client2();
     var parsing_1 = require_parsing();
     var utils_1 = require_utils3();
     var errors_1 = require_errors2();
@@ -46183,38 +42300,55 @@ var require_deeplClient = __commonJS({
     var fs4 = __importStar(require("fs"));
     var path = __importStar(require("path"));
     var util = __importStar(require("util"));
-    function uvErrno(name) {
-      const getSystemErrorMap = util.getSystemErrorMap;
-      if (!getSystemErrorMap) {
+    function missingInputFileError(inputFile, error3) {
+      if (error3?.code !== "ENOENT") {
         return void 0;
       }
-      for (const [errno, [errName]] of getSystemErrorMap()) {
-        if (errName === name) {
-          return errno;
-        }
+      return new errors_1.ArgumentError(`input file '${inputFile}' does not exist: ${error3.message}`, error3);
+    }
+    async function checkInputFileExists(inputFile) {
+      try {
+        await fs4.promises.access(inputFile, fs4.constants.F_OK);
+      } catch (error3) {
+        const argumentError = missingInputFileError(inputFile, error3);
+        if (argumentError)
+          throw argumentError;
       }
-      return void 0;
+    }
+    function toTranslationMemoryJobError(error3, jobId, job, signal) {
+      if (signal?.aborted || error3 instanceof errors_1.TranslationMemoryJobError) {
+        return error3;
+      }
+      const cause = error3 instanceof Error || util.types.isNativeError(error3) ? error3 : void 0;
+      return new errors_1.TranslationMemoryJobError(cause?.message ?? String(error3), jobId, job, cause);
     }
     function spokenTermsEntriesToJson(entries) {
-      const terms = entries.entries.map((term) => typeof term === "string" ? term.trim() : term);
+      const lang = (0, utils_1.checkLanguageCode)(entries.lang, "lang");
+      const terms = entries.entries.map((term) => term.trim());
       terms.forEach((term) => glossaryEntries_1.GlossaryEntries.validateGlossaryTerm(term));
-      return { lang: entries.lang, entries: terms.join("\n") };
+      return { lang, entries: terms.join("\n") };
     }
-    async function throwStorageError(action, statusCode, content) {
+    async function throwStorageError(action, statusCode, content, signal) {
       if (content instanceof http_1.IncomingMessage) {
-        content = await (0, utils_1.streamToString)(content).catch((e5) => `error reading response: ${e5}`);
+        content = await (0, utils_1.readErrorBody)(content, signal).catch((e5) => {
+          (0, utils_1.throwIfAborted)(signal);
+          return `error reading response: ${e5}`;
+        });
       }
+      (0, utils_1.throwIfAborted)(signal);
       const error3 = new errors_1.DeepLError(`${action}, HTTP status: ${statusCode}, content: ${content}`);
       error3.httpStatusCode = statusCode;
       error3.shouldRetry = statusCode === 429 || statusCode >= 500;
       throw error3;
     }
     function multilingualGlossaryPath(glossary) {
+      if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
+        throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
+      }
       return `/v3/glossaries/${encodeURIComponent((0, utils_1.extractGlossaryId)(glossary))}`;
     }
     function addExtraBodyParametersToJson(body, options) {
-      const extraBodyParameters = (0, utils_1.resolveExtraBodyParameters)(options);
-      return extraBodyParameters === void 0 ? body : { ...body, ...extraBodyParameters };
+      return (0, utils_1.mergeExtraBodyParameters)(body, options?.extraBodyParameters);
     }
     function styleProfileOptionsToJson(options) {
       const body = {};
@@ -46231,7 +42365,7 @@ var require_deeplClient = __commonJS({
         body.style_rule_ids = options.styleRuleIds.map((styleRule) => (0, utils_1.isString)(styleRule) ? styleRule : styleRule.styleId);
       }
       if (options.translationMemoryIds !== void 0) {
-        body.translation_memory_ids = options.translationMemoryIds.map(utils_1.extractTranslationMemoryId);
+        body.translation_memory_ids = options.translationMemoryIds.map((translationMemory) => (0, utils_1.isString)(translationMemory) ? translationMemory : translationMemory.translationMemoryId);
       }
       if (options.glossaryPriorityOrderEnabled !== void 0) {
         body.glossary_priority_order_enabled = options.glossaryPriorityOrderEnabled;
@@ -46239,14 +42373,14 @@ var require_deeplClient = __commonJS({
       return body;
     }
     function extractStyleRuleId(styleRule) {
-      const styleId = (0, utils_1.isString)(styleRule) ? styleRule : styleRule === null || styleRule === void 0 ? void 0 : styleRule.styleId;
+      const styleId = (0, utils_1.isString)(styleRule) ? styleRule : styleRule?.styleId;
       if (!styleId) {
         throw new errors_1.ArgumentError('Parameter "styleRule" must not be empty');
       }
       return styleId;
     }
     function extractCustomInstructionId(instruction) {
-      const instructionId = (0, utils_1.isString)(instruction) ? instruction : instruction === null || instruction === void 0 ? void 0 : instruction.id;
+      const instructionId = (0, utils_1.isString)(instruction) ? instruction : instruction?.id;
       if (!instructionId) {
         throw new errors_1.ArgumentError('Parameter "instructionId" must not be empty');
       }
@@ -46257,8 +42391,9 @@ var require_deeplClient = __commonJS({
     }
     function customInstructionToWire(label, prompt, sourceLanguage) {
       const body = { label, prompt };
-      if (sourceLanguage !== void 0)
-        body.source_language = sourceLanguage;
+      if (sourceLanguage !== void 0 && sourceLanguage !== null) {
+        body.source_language = (0, utils_1.checkLanguageCode)(sourceLanguage, "sourceLanguage");
+      }
       return body;
     }
     var WritingStyle;
@@ -46285,36 +42420,486 @@ var require_deeplClient = __commonJS({
       WritingTone2["PREFER_ENTHUSIASTIC"] = "prefer_enthusiastic";
       WritingTone2["PREFER_FRIENDLY"] = "prefer_friendly";
     })(WritingTone = exports2.WritingTone || (exports2.WritingTone = {}));
-    var DeepLClient = class extends translator_1.Translator {
+    var DeepLClient2 = class {
+      /**
+       * Construct a DeepLClient object wrapping the DeepL API using your authentication key.
+       * This does not connect to the API, and returns immediately.
+       * @param authKey Authentication key as specified in your account.
+       * @param options Additional options controlling DeepLClient behavior.
+       * @throws {ArgumentError} If authKey is empty, or an option is invalid: serverUrl is not an
+       *     absolute http/https URL, or maxRetries is not a non-negative integer.
+       */
       constructor(authKey, options = {}) {
-        super(authKey, options);
-      }
-      async rephraseText(texts, targetLang, writingStyleOrOptions, tone) {
-        let writingStyle;
-        let extraBodyParameters;
-        if (typeof writingStyleOrOptions === "object" && writingStyleOrOptions !== null) {
-          if (tone !== void 0 && tone !== null) {
-            throw new errors_1.ArgumentError("tone cannot be passed as a separate argument together with an options object");
-          }
-          ({ writingStyle, tone } = writingStyleOrOptions);
-          extraBodyParameters = (0, utils_1.resolveExtraBodyParameters)(writingStyleOrOptions);
-        } else {
-          writingStyle = writingStyleOrOptions;
+        authKey = authKey.trim();
+        if (authKey.length === 0) {
+          throw new errors_1.ArgumentError("authKey must be a non-empty string");
         }
-        const data = new URLSearchParams();
+        let serverUrl;
+        if (options.serverUrl !== void 0) {
+          serverUrl = options.serverUrl;
+        } else if ((0, utils_1.isFreeAccountAuthKey)(authKey)) {
+          serverUrl = "https://api-free.deepl.com";
+        } else {
+          serverUrl = "https://api.deepl.com";
+        }
+        const headers = (0, client_1.buildRequestHeaders)(authKey, options);
+        this.httpClient = (0, client_1.createHttpClient)(serverUrl, headers, options);
+        this.storageHttpClient = (0, client_1.createHttpClient)(serverUrl, { "User-Agent": headers["User-Agent"] }, options);
+      }
+      /**
+       * Queries usage during the current billing period: character usage, and for API Pro accounts
+       * also this key's character usage, speech minutes, per-product usage and the period's dates.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with Usage object on success.
+       */
+      async getUsage(options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v2/usage", { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseUsage)(content);
+      }
+      /**
+       * Queries source languages supported by DeepL API.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with array of Language objects containing available source languages.
+       */
+      async getSourceLanguages(options) {
+        const data = new URLSearchParams({ resource: "translate_text" });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
+          data,
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseSourceLanguageArrayV3)(content);
+      }
+      /**
+       * Queries target languages supported by DeepL API.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with array of Language objects containing available target languages.
+       */
+      async getTargetLanguages(options) {
+        const data = new URLSearchParams({ resource: "translate_text" });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
+          data,
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseTargetLanguageArrayV3)(content);
+      }
+      /**
+       * Queries language pairs supported for glossaries by DeepL API.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with an array of GlossaryLanguagePair objects containing languages supported for glossaries.
+       */
+      async getGlossaryLanguagePairs(options) {
+        const data = new URLSearchParams({ resource: "glossary" });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", {
+          data,
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseGlossaryLanguagePairArrayV3)(content);
+      }
+      /**
+       * Translates specified text string or array of text strings into the target language.
+       * @param texts Text string or array of strings containing input text(s) to translate.
+       * @param sourceLang Language code of input text language, or null (or undefined) to use
+       *     auto-detection.
+       * @param targetLang Language code of language to translate into.
+       * @param options Optional TranslateTextOptions object containing additional options controlling translation.
+       * @return Fulfills with a TextResult object or an array of TextResult objects corresponding to input texts; use the `TextResult.text` property to access the translated text.
+       */
+      async translateText(texts, sourceLang, targetLang, options) {
+        const body = (0, utils_1.buildTranslationBody)(sourceLang, targetLang, options?.formality, options?.glossary, options?.glossaryIds);
+        body.show_billed_characters = true;
+        const singular = (0, utils_1.setTextsAndReturnIsSingular)(body, texts);
+        (0, utils_1.validateAndSetTextOptions)(body, options);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/translate", { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        const textResults = (0, parsing_1.parseTextResultArray)(content);
+        return singular ? textResults[0] : textResults;
+      }
+      /**
+       * Uploads specified document to DeepL to translate into given target language, waits for
+       * translation to complete, then downloads translated document to specified output path.
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param inputFile String containing file path of document to be translated, or a Stream,
+       *     Buffer, or FileHandle containing file data. Note: unless file path is used, then
+       *     `options.filename` must be specified. For a file path, `options.filename` defaults to
+       *     the path's base name.
+       * @param outputFile String containing file path to create translated document, or Stream or
+       *     FileHandle to write translated document content.
+       * @param sourceLang Language code of input document, or null (or undefined) to use
+       *     auto-detection.
+       * @param targetLang Language code of language to translate into.
+       * @param options Optional DocumentTranslateOptions object containing additional options controlling translation.
+       * @return Fulfills with a DocumentStatus object for the completed translation. You can use the
+       *     billedCharacters property to check how many characters were billed for the document.
+       * @throws {ArgumentError} If the input file path does not exist; no request is sent.
+       * @throws {DocumentTranslationError} If any other error occurs, including an unreadable input
+       *     file (the Node error, e.g. `EACCES` or `EISDIR`, is in `error`), an existing output
+       *     file or a missing or unwritable output directory (checked before any request), upload,
+       *     translation or download. The `documentHandle` property of the error may be used to
+       *     recover the document, and `httpStatusCode` and `shouldRetry` are copied from a
+       *     DeepLError cause.
+       */
+      async translateDocument(inputFile, outputFile, sourceLang, targetLang, options) {
+        if ((0, utils_1.isString)(inputFile)) {
+          await checkInputFileExists(inputFile);
+        }
+        let onError;
+        let documentHandle = void 0;
+        try {
+          let outputHandle;
+          if ((0, utils_1.isString)(outputFile)) {
+            const createdHandle = await fs4.promises.open(outputFile, "wx");
+            outputHandle = createdHandle;
+            onError = async () => {
+              try {
+                await createdHandle.close();
+                await util.promisify(fs4.unlink)(outputFile);
+              } catch {
+              }
+            };
+          } else {
+            outputHandle = outputFile;
+          }
+          documentHandle = await this.translateDocumentUpload(inputFile, sourceLang, targetLang, options);
+          const status = await this.translateDocumentWaitUntilDone(documentHandle, {
+            timeoutMs: options?.timeoutMs,
+            signal: options?.signal
+          });
+          await this.translateDocumentDownload(documentHandle, outputHandle, {
+            signal: options?.signal
+          });
+          return status;
+        } catch (errorUnknown) {
+          if (onError)
+            await onError();
+          if (options?.signal?.aborted) {
+            throw errorUnknown;
+          }
+          const error3 = errorUnknown instanceof Error || util.types.isNativeError(errorUnknown) ? errorUnknown : void 0;
+          const message = "Error occurred while translating document: " + (error3?.message ? error3?.message : errorUnknown);
+          throw new errors_1.DocumentTranslationError(message, documentHandle, error3);
+        }
+      }
+      /**
+       * Uploads specified document to DeepL to translate into target language, and returns handle associated with the document.
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param inputFile String containing file path, stream containing file data, or FileHandle.
+       *     Note: if a Buffer, Stream, or FileHandle is used, then `options.filename` must be specified.
+       *     For a file path, `options.filename` defaults to the path's base name.
+       * @param sourceLang Language code of input document, or null (or undefined) to use
+       *     auto-detection.
+       * @param targetLang Language code of language to translate into.
+       * @param options Optional DocumentTranslateOptions object containing additional options controlling translation.
+       * @return Fulfills with DocumentHandle associated with the in-progress translation.
+       * @throws {ArgumentError} If the input file path does not exist, or a Buffer, stream or
+       *     FileHandle is given without `options.filename`; no request is sent.
+       * @throws {Error} The Node error (e.g. `EACCES` or `EISDIR`) if an existing input file path
+       *     cannot be read; no request is sent.
+       */
+      async translateDocumentUpload(inputFile, sourceLang, targetLang, options) {
+        if ((0, utils_1.isString)(inputFile)) {
+          let buffer;
+          try {
+            buffer = await fs4.promises.readFile(inputFile);
+          } catch (error3) {
+            throw missingInputFileError(inputFile, error3) ?? error3;
+          }
+          return this.internalUploadDocument(buffer, sourceLang, targetLang, options?.filename ?? path.basename(inputFile), options);
+        } else {
+          if (options?.filename === void 0) {
+            throw new errors_1.ArgumentError("options.filename must be specified unless using input file path");
+          }
+          if (inputFile instanceof fs4.ReadStream) {
+            const buffer = await (0, utils_1.streamToBuffer)(inputFile);
+            return this.internalUploadDocument(buffer, sourceLang, targetLang, options.filename, options);
+          } else if (inputFile instanceof Buffer) {
+            return this.internalUploadDocument(inputFile, sourceLang, targetLang, options.filename, options);
+          } else {
+            const buffer = await inputFile.readFile();
+            const handle = await this.internalUploadDocument(buffer, sourceLang, targetLang, options.filename, options);
+            await inputFile.close();
+            return handle;
+          }
+        }
+      }
+      /**
+       * Retrieves the status of the document translation associated with the given document handle.
+       * @param handle Document handle associated with document.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with a DocumentStatus giving the document translation status.
+       */
+      async translateDocumentGetStatus(handle, options) {
+        const data = new URLSearchParams({ document_key: handle.documentKey });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v2/document/${encodeURIComponent(handle.documentId)}`, { data, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseDocumentStatus)(content, handle.documentId);
+      }
+      /**
+       * Downloads the translated document associated with the given document handle to the specified output file path or stream.handle.
+       * @param handle Document handle associated with document.
+       * @param outputFile String containing output file path, or Stream or FileHandle to store file data.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with undefined, or rejects if the document translation has not been completed.
+       * @throws {DocumentNotReadyError} If the document translation has not completed yet.
+       * @throws {ConnectionError} If the connection fails while the document is downloaded.
+       * @throws {Error} If the output file path already exists or cannot be created; this happens
+       *     before any request is sent.
+       */
+      async translateDocumentDownload(handle, outputFile, options) {
+        if ((0, utils_1.isString)(outputFile)) {
+          const fd = await util.promisify(fs4.open)(outputFile, "wx");
+          const fileStream = fs4.createWriteStream(outputFile, { fd });
+          const streamClosed = new Promise((resolve) => fileStream.once("close", resolve));
+          try {
+            await this.internalDownloadDocument(handle, fileStream, options);
+            await streamClosed;
+          } catch (e5) {
+            fileStream.destroy();
+            await streamClosed;
+            await fs4.promises.unlink(outputFile).catch(() => void 0);
+            throw e5;
+          }
+        } else if (outputFile instanceof fs4.WriteStream) {
+          return this.internalDownloadDocument(handle, outputFile, options);
+        } else {
+          const dummyFilePath = "";
+          const outputStream = fs4.createWriteStream(dummyFilePath, { fd: outputFile.fd });
+          await this.internalDownloadDocument(handle, outputStream, options);
+          try {
+            await outputFile.close();
+          } catch {
+          }
+        }
+      }
+      /**
+       * Polls the status of the given document translation every 5 seconds until it completes.
+       * Statuses this library does not know are polled through.
+       * @param handle {DocumentHandle} Handle to the document translation.
+       * @param options {WaitOptions} Optional `timeoutMs`: maximum time to wait in milliseconds, and
+       *     `signal` to cancel the wait.
+       * @return Fulfills with the final DocumentStatus when the document translation completes
+       * successfully, rejects with a DeepLError if the translation fails, the timeout expires or a
+       * communication error occurs.
+       */
+      async translateDocumentWaitUntilDone(handle, options) {
+        const timeoutMs = options?.timeoutMs;
+        const deadline = timeoutMs !== void 0 ? Date.now() + timeoutMs : void 0;
+        let status = await this.translateDocumentGetStatus(handle, options);
+        while (!status.done() && status.ok()) {
+          let sleepMs = 5e3;
+          if (deadline !== void 0) {
+            const remainingMs = deadline - Date.now();
+            if (remainingMs <= 0) {
+              throw new errors_1.DeepLError(`Timeout of ${timeoutMs}ms exceeded for document translation`);
+            }
+            sleepMs = Math.min(sleepMs, remainingMs);
+          }
+          await (0, utils_1.timeout)(sleepMs, options?.signal);
+          (0, utils_1.logInfo)(`Rechecking document translation status after sleeping for ${sleepMs} ms.`);
+          status = await this.translateDocumentGetStatus(handle, options);
+        }
+        if (!status.ok()) {
+          const message = status.errorMessage || "unknown error";
+          throw new errors_1.DeepLError(message);
+        }
+        return status;
+      }
+      /**
+       * Creates a new glossary on the DeepL server with given name, languages, and entries.
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param name User-defined name to assign to the glossary.
+       * @param sourceLang Language code of the glossary source terms.
+       * @param targetLang Language code of the glossary target terms.
+       * @param entries The source- & target-term pairs to add to the glossary.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with a GlossaryInfo containing details about the created glossary.
+       */
+      async createGlossary(name, sourceLang, targetLang, entries, options) {
+        if (Object.keys(entries.entries()).length === 0) {
+          throw new errors_1.ArgumentError("glossary entries must not be empty");
+        }
+        const tsv = entries.toTsv();
+        return this.internalCreateGlossary(name, sourceLang, targetLang, "tsv", tsv, options);
+      }
+      /**
+       * Creates a new glossary on DeepL server with given name, languages, and CSV data.
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param name User-defined name to assign to the glossary.
+       * @param sourceLang Language code of the glossary source terms.
+       * @param targetLang Language code of the glossary target terms.
+       * @param csvFile String containing the path of the CSV file to be translated, or a Stream,
+       *     Buffer, or a FileHandle containing CSV file content.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with a GlossaryInfo containing details about the created glossary.
+       */
+      async createGlossaryWithCsv(name, sourceLang, targetLang, csvFile, options) {
+        let csvContent;
+        if ((0, utils_1.isString)(csvFile)) {
+          csvContent = (await fs4.promises.readFile(csvFile)).toString();
+        } else if (csvFile instanceof fs4.ReadStream) {
+          csvContent = (await (0, utils_1.streamToBuffer)(csvFile)).toString();
+        } else if (csvFile instanceof Buffer) {
+          csvContent = csvFile.toString();
+        } else {
+          csvContent = (await csvFile.readFile()).toString();
+          await csvFile.close();
+        }
+        return this.internalCreateGlossary(name, sourceLang, targetLang, "csv", csvContent, options);
+      }
+      /**
+       * Gets information about an existing glossary.
+       * @param glossaryId Glossary ID of the glossary.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with a GlossaryInfo containing details about the glossary.
+       */
+      async getGlossary(glossaryId, options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v2/glossaries/${glossaryId}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseGlossaryInfo)(content);
+      }
+      /**
+       * Gets information about all existing glossaries.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with an array of GlossaryInfos containing details about all existing glossaries.
+       */
+      async listGlossaries(options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v2/glossaries", { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return (0, parsing_1.parseGlossaryInfoList)(content);
+      }
+      /**
+       * Retrieves the entries stored with the glossary with the given glossary ID or GlossaryInfo.
+       * @param glossary Glossary ID or GlossaryInfo of glossary to retrieve entries of.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with GlossaryEntries holding the glossary entries.
+       */
+      async getGlossaryEntries(glossary, options) {
+        glossary = (0, utils_1.isString)(glossary) ? glossary : glossary.glossaryId;
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v2/glossaries/${glossary}/entries`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+        return new glossaryEntries_1.GlossaryEntries({ tsv: content });
+      }
+      /**
+       * Deletes the glossary with the given glossary ID or GlossaryInfo.
+       * @param glossary Glossary ID or GlossaryInfo of glossary to be deleted.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @return Fulfills with undefined when the glossary is deleted.
+       */
+      async deleteGlossary(glossary, options) {
+        glossary = (0, utils_1.isString)(glossary) ? glossary : glossary.glossaryId;
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v2/glossaries/${glossary}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
+      }
+      /**
+       * Sends a POST that creates a resource. Only a request the API cannot have processed is
+       * retried (429 or a request that was not sent), so a retry never creates a duplicate.
+       * @private
+       */
+      async sendCreateRequest(url, options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", url, { ...options, retryOnlyUnprocessed: true });
+        try {
+          await (0, utils_1.checkStatusCode)(statusCode, content);
+        } catch (error3) {
+          if (error3 instanceof errors_1.DeepLError) {
+            error3.shouldRetry = statusCode === 429;
+          }
+          throw error3;
+        }
+        return { statusCode, content };
+      }
+      /**
+       * Upload given stream for document translation and returns document handle.
+       * @private
+       */
+      async internalUploadDocument(fileBuffer, sourceLang, targetLang, filename, options) {
+        const body = (0, utils_1.buildTranslationBody)(sourceLang, targetLang, options?.formality, options?.glossary, options?.glossaryIds);
+        const hasGlossary = options?.glossary !== void 0 && options.glossary !== null || options?.glossaryIds !== void 0 && options.glossaryIds !== null && options.glossaryIds.length > 0;
+        if (hasGlossary && (sourceLang === null || sourceLang === void 0)) {
+          throw new errors_1.ArgumentError("sourceLang is required if using a glossary");
+        }
+        (0, utils_1.setStyleAndTranslationMemoryOptions)(body, options ?? {});
+        const data = (0, utils_1.toFormParameters)(body);
+        if (options?.outputFormat !== void 0) {
+          data.append("output_format", options.outputFormat);
+        }
+        if (options?.enableWatermark !== void 0) {
+          data.append("enable_watermark", String(options.enableWatermark));
+        }
+        (0, utils_1.setExtraBodyParameters)(data, options?.extraBodyParameters);
+        const { content } = await this.sendCreateRequest("/v2/document", {
+          data,
+          fileBuffer,
+          filename,
+          signal: options?.signal
+        });
+        return (0, parsing_1.parseDocumentHandle)(content);
+      }
+      /**
+       * Download translated document associated with specified handle to given stream.
+       * @private
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       */
+      async internalDownloadDocument(handle, outputStream, options) {
+        const data = new URLSearchParams({ document_key: handle.documentKey });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v2/document/${encodeURIComponent(handle.documentId)}/result`, { data, signal: options?.signal }, true);
+        await (0, utils_1.checkStatusCode)(statusCode, content, true, options?.signal);
+        return (0, utils_1.pipeToStream)(content, outputStream, options?.signal);
+      }
+      /**
+       * Create glossary with given details.
+       * @private
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       */
+      async internalCreateGlossary(name, sourceLang, targetLang, entriesFormat, entries, options) {
+        sourceLang = (0, utils_1.nonRegionalLanguageCode)(sourceLang);
+        targetLang = (0, utils_1.nonRegionalLanguageCode)(targetLang);
+        if (name.length === 0) {
+          throw new errors_1.ArgumentError("glossary name must be a non-empty string");
+        }
+        const body = {
+          name,
+          source_lang: sourceLang,
+          target_lang: targetLang,
+          entries_format: entriesFormat,
+          entries
+        };
+        const { content } = await this.sendCreateRequest("/v2/glossaries", {
+          jsonBody: body,
+          signal: options?.signal
+        });
+        return (0, parsing_1.parseGlossaryInfo)(content);
+      }
+      /**
+       * Rephrases the given text(s), optionally in a writing style or tone.
+       * @param texts Text to rephrase, or an array of texts.
+       * @param targetLang Target language code, or `null` to keep the language of the input text.
+       * @param options Rephrasing options, see {@link RephraseTextOptions}.
+       * @return Promise of a {@link WriteResult}, or an array of them if `texts` is an array.
+       * @throws {ArgumentError} If targetLang is an empty string.
+       * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
+       */
+      async rephraseText(texts, targetLang, options) {
+        const writingStyle = options?.writingStyle;
+        const tone = options?.tone;
+        if (targetLang === "") {
+          throw new errors_1.ArgumentError("targetLang must not be empty; pass null to keep the language of the input text");
+        }
+        const body = {};
         if (targetLang) {
-          data.append("target_lang", targetLang);
+          body.target_lang = targetLang;
         }
         if (writingStyle) {
-          data.append("writing_style", writingStyle);
+          body.writing_style = writingStyle;
         }
         if (tone) {
-          data.append("tone", tone);
+          body.tone = tone;
         }
-        const singular = (0, utils_1.appendTextsAndReturnIsSingular)(data, texts);
-        (0, utils_1.setExtraBodyParameters)(data, extraBodyParameters);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/write/rephrase", { data });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const singular = (0, utils_1.setTextsAndReturnIsSingular)(body, texts);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/write/rephrase", { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         const writeResults = (0, parsing_1.parseWriteResultArray)(content, singular ? 1 : texts.length);
         return singular ? writeResults[0] : writeResults;
       }
@@ -46324,17 +42909,20 @@ var require_deeplClient = __commonJS({
        * @param targetLang Target language code, or `null` to keep the language of the input text.
        * @param options Additional options, see {@link CorrectTextOptions}.
        * @return Promise of a {@link WriteResult}, or an array of them if `texts` is an array.
+       * @throws {ArgumentError} If targetLang is an empty string.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async correctText(texts, targetLang, options) {
-        const data = new URLSearchParams();
-        if (targetLang) {
-          data.append("target_lang", targetLang);
+        if (targetLang === "") {
+          throw new errors_1.ArgumentError("targetLang must not be empty; pass null to keep the language of the input text");
         }
-        const singular = (0, utils_1.appendTextsAndReturnIsSingular)(data, texts);
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/write/correct", { data });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const body = {};
+        if (targetLang) {
+          body.target_lang = targetLang;
+        }
+        const singular = (0, utils_1.setTextsAndReturnIsSingular)(body, texts);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v2/write/correct", { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         const writeResults = (0, parsing_1.parseWriteResultArray)(content, singular ? 1 : texts.length);
         return singular ? writeResults[0] : writeResults;
       }
@@ -46353,6 +42941,7 @@ var require_deeplClient = __commonJS({
        * from a CSV file downloaded from the DeepL website, see
        * {@link createMultilingualGlossaryFromCsv}.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param name user-defined name to attach to glossary.
        * @param glossaryDicts the dictionaries of the glossary, see {@link MultilingualGlossaryDictionaryEntries}.
        * @param options Additional options, see {@link CreateMultilingualGlossaryOptions}.
@@ -46365,17 +42954,14 @@ var require_deeplClient = __commonJS({
         if (!name) {
           throw new errors_1.ArgumentError("glossary name must not be empty");
         }
-        const data = new URLSearchParams();
-        data.append("name", name);
-        (0, utils_1.appendDictionaryEntries)(data, glossaryDicts);
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/glossaries", { data });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        if (!glossaryDicts || glossaryDicts.length === 0) {
+          throw new errors_1.ArgumentError('Parameter "glossaryDicts" must not be empty');
+        }
+        const body = { name, dictionaries: (0, utils_1.dictionaryEntriesToJson)(glossaryDicts) };
+        const { content } = await this.sendCreateRequest("/v3/glossaries", {
+          jsonBody: addExtraBodyParametersToJson(body, options),
+          signal: options?.signal
+        });
         return (0, parsing_1.parseMultilingualGlossaryInfo)(content);
       }
       /**
@@ -46388,6 +42974,7 @@ var require_deeplClient = __commonJS({
        * regional specific: a glossary with target language EN may be used to
        * translate texts into both EN-US and EN-GB.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param name User-defined name to attach to the glossary.
        * @param sourceLanguageCode Source language code for the glossary.
        * @param targetLanguageCode Target language code for the glossary.
@@ -46411,44 +42998,30 @@ var require_deeplClient = __commonJS({
         if (!csvContent) {
           throw new errors_1.ArgumentError('Parameter "csvContent" must not be empty');
         }
-        const data = new URLSearchParams();
-        data.append("name", name);
-        (0, utils_1.appendCsvDictionaryEntries)(data, sourceLanguageCode, targetLanguageCode, csvContent);
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/glossaries", { data });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const body = {
+          name,
+          dictionaries: [(0, utils_1.csvDictionaryToJson)(sourceLanguageCode, targetLanguageCode, csvContent)]
+        };
+        const { content } = await this.sendCreateRequest("/v3/glossaries", {
+          jsonBody: addExtraBodyParametersToJson(body, options),
+          signal: options?.signal
+        });
         return (0, parsing_1.parseMultilingualGlossaryInfo)(content);
-      }
-      /**
-       * @deprecated Use {@link createMultilingualGlossaryFromCsv} instead. Will be removed in the
-       * next major version.
-       */
-      async createMultilingualGlossaryWithCsv(name, sourceLanguageCode, targetLanguageCode, csvContent) {
-        return this.createMultilingualGlossaryFromCsv(name, sourceLanguageCode, targetLanguageCode, csvContent);
       }
       /**
        * Retrieves information about the glossary with the specified ID.
        * This does not retrieve the glossary entries.
        * @param glossary The ID of the glossary or MultilingualGlossaryInfo object to retrieve.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<MultilingualGlossaryInfo>} object with details about the specified glossary.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getMultilingualGlossary(glossary) {
+      async getMultilingualGlossary(glossary, options) {
         if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError("glossaryId must not be empty");
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", multilingualGlossaryPath(glossary));
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", multilingualGlossaryPath(glossary), { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseMultilingualGlossaryInfo)(content);
       }
       /**
@@ -46459,14 +43032,15 @@ var require_deeplClient = __commonJS({
        * @param glossary The ID of the glossary or MultilingualGlossaryInfo object to query.
        * @param sourceLanguageCode Source language code of the dictionary.
        * @param targetLanguageCode Target language code of the dictionary.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<MultilingualGlossaryDictionaryEntries>} Object containing the dictionary entries.
        *
        * @throws {ArgumentError} If any argument is invalid.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
-       * @throws {GlossaryNotFoundError} If no dictionary is found for the given source and target language codes.
+       * @throws {NotFoundError} If the glossary or the dictionary for the given source and target language codes does not exist.
        */
-      async getMultilingualGlossaryDictionaryEntries(glossary, sourceLanguageCode, targetLanguageCode) {
-        if (!glossary) {
+      async getMultilingualGlossaryDictionaryEntries(glossary, sourceLanguageCode, targetLanguageCode, options) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!sourceLanguageCode) {
@@ -46478,54 +43052,41 @@ var require_deeplClient = __commonJS({
         const queryParams = new URLSearchParams();
         queryParams.append("source_lang", sourceLanguageCode);
         queryParams.append("target_lang", targetLanguageCode);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `${multilingualGlossaryPath(glossary)}/entries`, { data: queryParams });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `${multilingualGlossaryPath(glossary)}/entries`, { data: queryParams, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         const dictionaryEntriesList = (0, parsing_1.parseResponse)(content, parsing_1.parseMultilingualGlossaryDictionaryEntries);
         if (!dictionaryEntriesList || dictionaryEntriesList.length === 0) {
-          throw new errors_1.GlossaryNotFoundError("Glossary dictionary not found");
+          throw new errors_1.NotFoundError("Glossary dictionary not found");
         }
         return dictionaryEntriesList[0];
       }
       /**
        * Retrieves a list of all multilingual glossaries available for the authenticated user.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<MultilingualGlossaryInfo[]>} An array of objects containing details about each glossary.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async listMultilingualGlossaries() {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/glossaries");
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+      async listMultilingualGlossaries(options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/glossaries", { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseListMultilingualGlossaries);
       }
       /**
        * Deletes the glossary with the specified ID or MultilingualGlossaryInfo object.
        * @param glossary The ID of the glossary or MultilingualGlossaryInfo object to delete.
-       * @throws {Error} If the glossaryId is empty.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @throws {ArgumentError} If the glossary ID is empty.
        * @throws {DeepLError} If the glossary could not be deleted.
        */
-      async deleteMultilingualGlossary(glossary) {
-        const glossaryId = (0, utils_1.extractGlossaryId)(glossary);
-        if (!glossaryId) {
-          throw new Error("glossaryId must not be empty");
+      async deleteMultilingualGlossary(glossary, options) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
+          throw new errors_1.ArgumentError("glossaryId must not be empty");
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", multilingualGlossaryPath(glossaryId));
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const glossaryId = (0, utils_1.extractGlossaryId)(glossary);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", multilingualGlossaryPath(glossaryId), { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Deletes a specific dictionary from a multilingual glossary based on the source and target language codes.
@@ -46533,11 +43094,12 @@ var require_deeplClient = __commonJS({
        * @param glossary ID of the glossary or MultilingualGlossaryInfo object from which the dictionary will be deleted.
        * @param sourceLanguageCode Source language code of the dictionary to delete.
        * @param targetLanguageCode Target language code of the dictionary to delete.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {ArgumentError} If any argument is invalid.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteMultilingualGlossaryDictionary(glossary, sourceLanguageCode, targetLanguageCode) {
-        if (!glossary) {
+      async deleteMultilingualGlossaryDictionary(glossary, sourceLanguageCode, targetLanguageCode, options) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!sourceLanguageCode) {
@@ -46550,13 +43112,8 @@ var require_deeplClient = __commonJS({
           source_lang: sourceLanguageCode,
           target_lang: targetLanguageCode
         });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `${multilingualGlossaryPath(glossary)}/dictionaries?${query}`);
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `${multilingualGlossaryPath(glossary)}/dictionaries?${query}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Replaces the dictionary entries for a specific source and target language pair in a multilingual glossary.
@@ -46570,18 +43127,14 @@ var require_deeplClient = __commonJS({
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async replaceMultilingualGlossaryDictionary(glossary, glossaryDict, options) {
-        if (!glossary) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!glossaryDict) {
           throw new errors_1.ArgumentError('Parameter "glossaryDict" must not be null');
         }
-        return this.putMultilingualGlossaryDictionary(glossary, {
-          source_lang: glossaryDict.sourceLangCode,
-          target_lang: glossaryDict.targetLangCode,
-          entries: glossaryDict.entries.toTsv(),
-          entries_format: "tsv"
-        }, options);
+        const [dictionary] = (0, utils_1.dictionaryEntriesToJson)([glossaryDict]);
+        return this.putMultilingualGlossaryDictionary(glossary, dictionary, options);
       }
       /**
        * Replaces the dictionary entries for a specific source and target language pair in a multilingual glossary
@@ -46598,7 +43151,7 @@ var require_deeplClient = __commonJS({
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async replaceMultilingualGlossaryDictionaryFromCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent, options) {
-        if (!glossary) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!sourceLanguageCode) {
@@ -46610,29 +43163,12 @@ var require_deeplClient = __commonJS({
         if (!csvContent) {
           throw new errors_1.ArgumentError('Parameter "csvContent" must not be empty');
         }
-        return this.putMultilingualGlossaryDictionary(glossary, {
-          source_lang: sourceLanguageCode,
-          target_lang: targetLanguageCode,
-          entries: csvContent,
-          entries_format: "csv"
-        }, options);
-      }
-      /**
-       * @deprecated Use {@link replaceMultilingualGlossaryDictionaryFromCsv} instead. Will be
-       * removed in the next major version.
-       */
-      async replaceMultilingualGlossaryDictionaryWithCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent) {
-        return this.replaceMultilingualGlossaryDictionaryFromCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent);
+        return this.putMultilingualGlossaryDictionary(glossary, (0, utils_1.csvDictionaryToJson)(sourceLanguageCode, targetLanguageCode, csvContent), options);
       }
       /** @private */
       async putMultilingualGlossaryDictionary(glossary, body, options) {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `${multilingualGlossaryPath(glossary)}/dictionaries`, { jsonBody: addExtraBodyParametersToJson(body, options) });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `${multilingualGlossaryPath(glossary)}/dictionaries`, { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseMultilingualGlossaryDictionaryInfo);
       }
       /**
@@ -46653,24 +43189,14 @@ var require_deeplClient = __commonJS({
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         const body = {};
-        if ((options === null || options === void 0 ? void 0 : options.name) !== void 0) {
+        if (options?.name !== void 0) {
           body.name = options.name;
         }
-        if ((options === null || options === void 0 ? void 0 : options.dictionaries) !== void 0) {
-          body.dictionaries = options.dictionaries.map((dict) => ({
-            source_lang: dict.sourceLangCode,
-            target_lang: dict.targetLangCode,
-            entries: dict.entries.toTsv(),
-            entries_format: "tsv"
-          }));
+        if (options?.dictionaries !== void 0) {
+          body.dictionaries = (0, utils_1.dictionaryEntriesToJson)(options.dictionaries);
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", multilingualGlossaryPath(glossary), { jsonBody: addExtraBodyParametersToJson(body, options) });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", multilingualGlossaryPath(glossary), { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseMultilingualGlossaryInfo)(content);
       }
       /**
@@ -46681,16 +43207,14 @@ var require_deeplClient = __commonJS({
        * @param options Additional options, see {@link BaseRequestOptions}.
        * @returns {Promise<MultilingualGlossaryInfo>} Object containing details about the updated glossary.
        *
-       * @throws {ArgumentError} If the name is invalid.
+       * @throws {ArgumentError} If the glossary ID or the name is empty.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async updateMultilingualGlossaryName(glossary, name, options) {
         if (!name) {
           throw new errors_1.ArgumentError('Parameter "name" must not be empty');
         }
-        const data = new URLSearchParams();
-        data.append("name", name);
-        return this.patchMultilingualGlossaryForm(glossary, data, options);
+        return this.patchMultilingualGlossary(glossary, { name }, options);
       }
       /**
        * Updates the dictionary entries for a specific source and target language pair in a multilingual glossary.
@@ -46704,15 +43228,13 @@ var require_deeplClient = __commonJS({
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async updateMultilingualGlossaryDictionary(glossary, glossaryDict, options) {
-        if (!glossary) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!glossaryDict) {
           throw new errors_1.ArgumentError('Parameter "glossaryDict" must not be null');
         }
-        const data = new URLSearchParams();
-        (0, utils_1.appendDictionaryEntries)(data, [glossaryDict]);
-        return this.patchMultilingualGlossaryForm(glossary, data, options);
+        return this.patchMultilingualGlossary(glossary, { dictionaries: (0, utils_1.dictionaryEntriesToJson)([glossaryDict]) }, options);
       }
       /**
        * Updates the dictionary entries for a specific source and target language pair in a multilingual glossary
@@ -46729,7 +43251,7 @@ var require_deeplClient = __commonJS({
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async updateMultilingualGlossaryDictionaryFromCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent, options) {
-        if (!glossary) {
+        if (!glossary || !(0, utils_1.extractGlossaryId)(glossary)) {
           throw new errors_1.ArgumentError('Parameter "glossary" must not be empty/null');
         }
         if (!sourceLanguageCode) {
@@ -46741,33 +43263,23 @@ var require_deeplClient = __commonJS({
         if (!csvContent) {
           throw new errors_1.ArgumentError('Parameter "csvContent" must not be empty');
         }
-        const data = new URLSearchParams();
-        (0, utils_1.appendCsvDictionaryEntries)(data, sourceLanguageCode, targetLanguageCode, csvContent);
-        return this.patchMultilingualGlossaryForm(glossary, data, options);
-      }
-      /**
-       * @deprecated Use {@link updateMultilingualGlossaryDictionaryFromCsv} instead. Will be
-       * removed in the next major version.
-       */
-      async updateMultilingualGlossaryDictionaryWithCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent) {
-        return this.updateMultilingualGlossaryDictionaryFromCsv(glossary, sourceLanguageCode, targetLanguageCode, csvContent);
+        return this.patchMultilingualGlossary(glossary, {
+          dictionaries: [
+            (0, utils_1.csvDictionaryToJson)(sourceLanguageCode, targetLanguageCode, csvContent)
+          ]
+        }, options);
       }
       /** @private */
-      async patchMultilingualGlossaryForm(glossary, data, options) {
-        (0, utils_1.setExtraBodyParameters)(data, (0, utils_1.resolveExtraBodyParameters)(options));
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", multilingualGlossaryPath(glossary), { data });
-        await (0, translator_1.checkStatusCode)(
-          statusCode,
-          content,
-          true
-          /* usingGlossary */
-        );
+      async patchMultilingualGlossary(glossary, body, options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", multilingualGlossaryPath(glossary), { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseMultilingualGlossaryInfo)(content);
       }
       /**
        * Creates a spoken terms collection with the given name and term lists. Spoken terms
        * improve the transcription of the given terms in speech recognition.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param name User-defined name of the collection.
        * @param termLists The term lists of the collection, one per language,
        *     see {@link SpokenTermsEntries}.
@@ -46778,34 +43290,38 @@ var require_deeplClient = __commonJS({
        */
       async createSpokenTerms(name, termLists, options) {
         const body = addExtraBodyParametersToJson({ name, term_lists: termLists.map(spokenTermsEntriesToJson) }, options);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/spoken-terms", { jsonBody: body });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { content } = await this.sendCreateRequest("/v3/spoken-terms", {
+          jsonBody: body,
+          signal: options?.signal
+        });
         return (0, parsing_1.parseSpokenTerms)(content);
       }
       /**
        * Lists all spoken terms collections of the account.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<SpokenTerms[]>} Details about each collection, excluding the terms.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async listSpokenTerms() {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/spoken-terms");
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+      async listSpokenTerms(options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/spoken-terms", { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseSpokenTermsArray)(content);
       }
       /**
        * Retrieves details about a spoken terms collection, excluding the terms.
        *
        * @param spokenTerms ID of the collection, or a SpokenTerms object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<SpokenTerms>} Object with details about the collection.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getSpokenTerms(spokenTerms) {
+      async getSpokenTerms(spokenTerms, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseSpokenTerms)(content);
       }
       /**
@@ -46822,14 +43338,14 @@ var require_deeplClient = __commonJS({
       async updateSpokenTerms(spokenTerms, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
         const body = {};
-        if ((options === null || options === void 0 ? void 0 : options.name) !== void 0) {
+        if (options?.name !== void 0) {
           body.name = options.name;
         }
-        if ((options === null || options === void 0 ? void 0 : options.termLists) !== void 0) {
+        if (options?.termLists !== void 0) {
           body.term_lists = options.termLists.map(spokenTermsEntriesToJson);
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`, { jsonBody: addExtraBodyParametersToJson(body, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`, { jsonBody: addExtraBodyParametersToJson(body, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseSpokenTerms)(content);
       }
       /**
@@ -46837,14 +43353,17 @@ var require_deeplClient = __commonJS({
        *
        * @param spokenTerms ID of the collection, or a SpokenTerms object.
        * @param lang Language code of the term list, for example 'en'.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<SpokenTermsEntries>} The terms of the list.
        *
+       * @throws {ArgumentError} If `lang` is empty.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getSpokenTermsEntries(spokenTerms, lang) {
+      async getSpokenTermsEntries(spokenTerms, lang, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/entries`, { data: new URLSearchParams({ lang }) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const langCode = (0, utils_1.checkLanguageCode)(lang, "lang");
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/entries`, { data: new URLSearchParams({ lang: langCode }), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseSpokenTermsEntries)(content);
       }
       /**
@@ -46860,8 +43379,11 @@ var require_deeplClient = __commonJS({
        */
       async replaceSpokenTermsList(spokenTerms, entries, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/term-lists`, { jsonBody: addExtraBodyParametersToJson(spokenTermsEntriesToJson(entries), options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/term-lists`, {
+          jsonBody: addExtraBodyParametersToJson(spokenTermsEntriesToJson(entries), options),
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseSpokenTermsList)(content);
       }
       /**
@@ -46869,12 +43391,13 @@ var require_deeplClient = __commonJS({
        *
        * @param spokenTerms ID of the collection, or a SpokenTerms object.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteSpokenTerms(spokenTerms) {
+      async deleteSpokenTerms(spokenTerms, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Deletes the term list of one language from a spoken terms collection.
@@ -46882,13 +43405,16 @@ var require_deeplClient = __commonJS({
        * @param spokenTerms ID of the collection, or a SpokenTerms object.
        * @param lang Language code of the term list to delete, for example 'de'.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @throws {ArgumentError} If `lang` is empty.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteSpokenTermsList(spokenTerms, lang) {
+      async deleteSpokenTermsList(spokenTerms, lang, options) {
         const spokenTermsId = (0, utils_1.extractSpokenTermsId)(spokenTerms);
-        const query = (0, utils_1.buildQueryString)({ lang });
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/term-lists?${query}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const langCode = (0, utils_1.checkLanguageCode)(lang, "lang");
+        const query = (0, utils_1.buildQueryString)({ lang: langCode });
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/spoken-terms/${encodeURIComponent(spokenTermsId)}/term-lists?${query}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Retrieves the languages supported by the given DeepL API resource, along with whether each
@@ -46904,29 +43430,29 @@ var require_deeplClient = __commonJS({
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
       async getLanguagesForResource(resource, options) {
-        var _a2;
         if (!resource) {
           throw new errors_1.ArgumentError("resource must be a non-empty string");
         }
         const data = new URLSearchParams({ resource });
-        for (const include of (_a2 = options === null || options === void 0 ? void 0 : options.include) !== null && _a2 !== void 0 ? _a2 : []) {
+        for (const include of options?.include ?? []) {
           data.append("include", include);
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", { data });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages", { data, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseLanguageSupportList)(content);
       }
       /**
        * Retrieves the resources supported by the DeepL API, along with their features and whether
        * each feature requires support from the source and/or target language.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<LanguageResource[]>} An array of objects, one per supported resource.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getLanguageResources() {
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages/resources");
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+      async getLanguageResources(options) {
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/languages/resources", { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseLanguageResourceList)(content);
       }
       /**
@@ -46935,11 +43461,12 @@ var require_deeplClient = __commonJS({
        * @param page: Page number for pagination, 0-indexed (optional).
        * @param pageSize: Number of items per page (optional).
        * @param detailed: Whether to include detailed configuration rules in the `configuredRules` property (optional).
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<StyleRuleInfo[]>} An array of objects containing details about each style rule.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getAllStyleRules(page, pageSize, detailed) {
+      async getAllStyleRules(page, pageSize, detailed, options) {
         const queryParams = new URLSearchParams();
         if (page !== void 0) {
           queryParams.append("page", String(page));
@@ -46950,8 +43477,8 @@ var require_deeplClient = __commonJS({
         if (detailed !== void 0) {
           queryParams.append("detailed", String(detailed).toLowerCase());
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/style_rules", { data: queryParams });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/style_rules", { data: queryParams, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseStyleRuleInfoList)(content);
       }
       /**
@@ -46960,11 +43487,12 @@ var require_deeplClient = __commonJS({
        *
        * @param page: Page number for pagination, 0-indexed (optional).
        * @param pageSize: Number of items per page (optional).
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<TranslationMemoryInfo[]>} An array of objects containing details about each translation memory.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async listTranslationMemories(page, pageSize) {
+      async listTranslationMemories(page, pageSize, options) {
         const queryParams = new URLSearchParams();
         if (page !== void 0) {
           queryParams.append("page", String(page));
@@ -46972,22 +43500,23 @@ var require_deeplClient = __commonJS({
         if (pageSize !== void 0) {
           queryParams.append("page_size", String(pageSize));
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/translation_memories", { data: queryParams });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/translation_memories", { data: queryParams, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseTranslationMemoryInfoList)(content);
       }
       /**
        * Retrieves a single translation memory by ID.
        *
        * @param translationMemory: Translation memory ID, or TranslationMemoryInfo object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<TranslationMemoryInfo>} Details of the translation memory.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getTranslationMemory(translationMemory) {
+      async getTranslationMemory(translationMemory, options) {
         const translationMemoryId = (0, utils_1.extractTranslationMemoryId)(translationMemory);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseTranslationMemoryInfoJson)(content);
       }
       /**
@@ -47007,20 +43536,20 @@ var require_deeplClient = __commonJS({
       async listTranslationMemorySegments(translationMemory, options) {
         const translationMemoryId = (0, utils_1.extractTranslationMemoryId)(translationMemory);
         const queryParams = new URLSearchParams();
-        if ((options === null || options === void 0 ? void 0 : options.pageSize) !== void 0) {
+        if (options?.pageSize !== void 0) {
           queryParams.append("page_size", String(options.pageSize));
         }
-        if ((options === null || options === void 0 ? void 0 : options.pageCursor) !== void 0) {
+        if (options?.pageCursor !== void 0) {
           queryParams.append("page_cursor", options.pageCursor);
         }
-        if ((options === null || options === void 0 ? void 0 : options.filterText) !== void 0) {
+        if (options?.filterText !== void 0) {
           queryParams.append("filter_text", options.filterText);
         }
-        if ((options === null || options === void 0 ? void 0 : options.filterCaseSensitive) !== void 0) {
+        if (options?.filterCaseSensitive !== void 0) {
           queryParams.append("filter_case_sensitive", String(options.filterCaseSensitive).toLowerCase());
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}/segments`, { data: queryParams });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}/segments`, { data: queryParams, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseTranslationMemorySegments)(content);
       }
       /**
@@ -47028,12 +43557,13 @@ var require_deeplClient = __commonJS({
        *
        * @param translationMemory: Translation memory ID, or TranslationMemoryInfo object.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteTranslationMemory(translationMemory) {
+      async deleteTranslationMemory(translationMemory, options) {
         const translationMemoryId = (0, utils_1.extractTranslationMemoryId)(translationMemory);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Creates an import job for a new translation memory.
@@ -47042,6 +43572,7 @@ var require_deeplClient = __commonJS({
        * uploadTranslationMemoryFile(), then poll getTranslationMemoryJob() for the outcome. Use
        * importTranslationMemoryFromFilepath() to do all three steps at once.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param fileName: Name of the TMX file to import, for example 'legal.tmx'.
        * @param contentLength: Size of the TMX file in bytes.
        * @param options: Optional contentType (defaults to 'application/xml'), displayName for the
@@ -47062,15 +43593,17 @@ var require_deeplClient = __commonJS({
           file_name: fileName,
           content_length: contentLength
         };
-        if ((options === null || options === void 0 ? void 0 : options.contentType) !== void 0) {
+        if (options?.contentType !== void 0) {
           sourceFile.content_type = options.contentType;
         }
         const jsonBody = { source_file: sourceFile };
-        if ((options === null || options === void 0 ? void 0 : options.displayName) !== void 0) {
+        if (options?.displayName !== void 0) {
           jsonBody.parameters = { display_name: options.displayName };
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/translation_memories/import", { jsonBody: addExtraBodyParametersToJson(jsonBody, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { content } = await this.sendCreateRequest("/v3/translation_memories/import", {
+          jsonBody: addExtraBodyParametersToJson(jsonBody, options),
+          signal: options?.signal
+        });
         return (0, parsing_1.parseTranslationMemoryImport)(content);
       }
       /**
@@ -47087,15 +43620,20 @@ var require_deeplClient = __commonJS({
        * @param contentType: MIME type of the file, which must match the content type declared when
        * the import job was created. Defaults to 'application/xml'.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while uploading the file. An error response from the
        * upload URL is a plain DeepLError carrying httpStatusCode, never one of its subclasses.
        */
-      async uploadTranslationMemoryFile(translationMemoryImport, fileBuffer, contentType = "application/xml") {
+      async uploadTranslationMemoryFile(translationMemoryImport, fileBuffer, contentType = "application/xml", options) {
         const uploadUrl = typeof translationMemoryImport === "string" ? translationMemoryImport : translationMemoryImport.uploadUrl;
         if (!uploadUrl) {
           throw new errors_1.ArgumentError("uploadUrl must not be empty");
         }
-        const { statusCode, content } = await this.storageHttpClient.sendRequestWithBackoff("PUT", uploadUrl, { rawBody: fileBuffer, headers: { "Content-Type": contentType } });
+        const { statusCode, content } = await this.storageHttpClient.sendRequestWithBackoff("PUT", uploadUrl, {
+          rawBody: fileBuffer,
+          headers: { "Content-Type": contentType },
+          signal: options?.signal
+        });
         if (statusCode < 200 || statusCode >= 300) {
           await throwStorageError("Error uploading translation memory file", statusCode, content);
         }
@@ -47106,38 +43644,40 @@ var require_deeplClient = __commonJS({
        * Poll getTranslationMemoryJob() for the download URL of the exported TMX file. Use
        * exportTranslationMemoryToFilepath() to do both steps and write the file at once.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param translationMemory: Translation memory ID, or TranslationMemoryInfo object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<TranslationMemoryExport>} The job ID, and whether the API reused a
        * previously completed export.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async createTranslationMemoryExport(translationMemory) {
+      async createTranslationMemoryExport(translationMemory, options) {
         const translationMemoryId = (0, utils_1.extractTranslationMemoryId)(translationMemory);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v3/translation_memories/${encodeURIComponent(translationMemoryId)}/export`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.sendCreateRequest(`/v3/translation_memories/${encodeURIComponent(translationMemoryId)}/export`, { signal: options?.signal });
         return (0, parsing_1.parseTranslationMemoryExport)(content, statusCode === 200);
       }
       /**
        * Retrieves the status of a translation memory import or export job.
        *
        * @param job: ID of the job to query, or a TranslationMemoryJob object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<TranslationMemoryJob>} The current status of the job.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getTranslationMemoryJob(job) {
-        const jobId = typeof job === "string" ? job : job === null || job === void 0 ? void 0 : job.jobId;
+      async getTranslationMemoryJob(job, options) {
+        const jobId = typeof job === "string" ? job : job?.jobId;
         if (!jobId) {
           throw new errors_1.ArgumentError("jobId must not be empty");
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/jobs/${encodeURIComponent(jobId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/translation_memories/jobs/${encodeURIComponent(jobId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseTranslationMemoryJob)(content);
       }
       /**
-       * Polls a translation memory job every 5 seconds until it completes (status 'completed', or the
-       * deprecated 'downloaded'), and resolves with the completed job.
+       * Polls a translation memory job every 5 seconds until it completes (status 'completed'), and
+       * resolves with the completed job.
        *
        * Note that an import job keeps reporting 'awaiting_input' for a while after its file has been
        * uploaded, because the API detects the upload asynchronously. That status, and statuses this
@@ -47145,20 +43685,28 @@ var require_deeplClient = __commonJS({
        * on its own, so set a timeout when that is a possibility.
        *
        * @param job: ID of the job to wait for, or a TranslationMemoryJob object.
-       * @param options: (Optional) WaitOptions with timeoutMs, or the timeout in milliseconds as a
-       * number: maximum time to wait before rejecting. Note that this is not accurate to the
-       * millisecond, as the job is only polled every 5 seconds.
+       * @param options: (Optional) WaitOptions with timeoutMs and signal, or the timeout in
+       * milliseconds as a number. timeoutMs is the maximum time to wait before rejecting; signal
+       * cancels the wait. The job is polled every 5 seconds.
        * @returns {Promise<TranslationMemoryJob>} The completed job.
        *
        * @throws {DeepLError} If the job fails or expires (with the job's error message), the timeout
        * is exceeded, or any error occurs while communicating with the DeepL API.
        */
       async waitUntilTranslationMemoryJobDone(job, options) {
-        var _a2;
-        const timeoutMs = typeof options === "number" ? options : options === null || options === void 0 ? void 0 : options.timeoutMs;
+        return this.internalWaitUntilTranslationMemoryJobDone(job, options);
+      }
+      /**
+       * Implements waitUntilTranslationMemoryJobDone(); onStatus receives every job status received.
+       * @private
+       */
+      async internalWaitUntilTranslationMemoryJobDone(job, options, onStatus) {
+        const timeoutMs = typeof options === "number" ? options : options?.timeoutMs;
+        const signal = typeof options === "number" ? void 0 : options?.signal;
         const deadline = timeoutMs !== void 0 ? Date.now() + timeoutMs : void 0;
-        let current = await this.getTranslationMemoryJob(job);
-        while (!(0, parsing_1.isTranslationMemoryJobStatusDone)(current.status) && (0, parsing_1.isTranslationMemoryJobStatusOk)(current.status)) {
+        let current = await this.getTranslationMemoryJob(job, { signal });
+        onStatus?.(current);
+        while (!current.done() && current.ok()) {
           let sleepMs = 5e3;
           if (deadline !== void 0) {
             const remainingMs = deadline - Date.now();
@@ -47167,23 +43715,15 @@ var require_deeplClient = __commonJS({
             }
             sleepMs = Math.min(sleepMs, remainingMs);
           }
-          await (0, utils_1.timeout)(sleepMs);
+          await (0, utils_1.timeout)(sleepMs, signal);
           (0, utils_1.logInfo)(`Rechecking translation memory job status after sleeping for ${sleepMs} ms.`);
-          current = await this.getTranslationMemoryJob(current.jobId);
+          current = await this.getTranslationMemoryJob(current.jobId, { signal });
+          onStatus?.(current);
         }
-        if (!(0, parsing_1.isTranslationMemoryJobStatusOk)(current.status)) {
-          throw new errors_1.DeepLError(((_a2 = current.result) === null || _a2 === void 0 ? void 0 : _a2.errorMessage) || `Job ${current.status}`);
+        if (!current.ok()) {
+          throw new errors_1.DeepLError(current.result?.errorMessage || `Job ${current.status}`);
         }
         return current;
-      }
-      /**
-       * Polls a translation memory job until it completes, and resolves with the completed job.
-       *
-       * @deprecated Use {@link waitUntilTranslationMemoryJobDone} instead. Will be removed in the
-       * next major version.
-       */
-      async isTranslationMemoryJobComplete(job, timeoutMs) {
-        return this.waitUntilTranslationMemoryJobDone(job, timeoutMs);
       }
       /**
        * Downloads the TMX file of a completed export job to the given output file path or stream.
@@ -47191,15 +43731,18 @@ var require_deeplClient = __commonJS({
        * @param job: Completed export job carrying the download URL.
        * @param outputFile: String containing output file path, or a WriteStream to store file data.
        *
-       * @throws {DeepLError} If the job has no download URL, or any error occurs while downloading.
-       * An error response from the download URL is mapped like a document download response
-       * (e.g. 403 to AuthorizationError, 503 to DocumentNotReadyError), with httpStatusCode set.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
+       * @throws {DeepLError} If the job has no download URL (it has not completed, or is not an
+       * export), or the download fails. An error response from the download URL, which is not part
+       * of the DeepL API, is a plain DeepLError carrying httpStatusCode, never one of its subclasses.
+       * @throws {Error} The Node error (e.g. `EEXIST`, `ENOENT`, `EACCES`) if the output file path
+       * already exists or cannot be created, which is checked before any request, or if writing the
+       * output fails.
        */
-      async downloadTranslationMemoryExport(job, outputFile) {
-        var _a2;
-        const downloadUrl = (_a2 = job.results[0]) === null || _a2 === void 0 ? void 0 : _a2.downloadUrl;
+      async downloadTranslationMemoryExport(job, outputFile, options) {
+        const downloadUrl = job.results[0]?.downloadUrl;
         if (!downloadUrl) {
-          throw new errors_1.ArgumentError("translation memory export job has no download URL; it may not have completed yet");
+          throw new errors_1.DeepLError("translation memory export job has no download URL; it may not have completed yet");
         }
         let fd;
         let fileStream;
@@ -47208,14 +43751,16 @@ var require_deeplClient = __commonJS({
           fd = await util.promisify(fs4.open)(outputFile, "wx");
         }
         try {
-          const { statusCode, content } = await this.storageHttpClient.sendRequestWithBackoff("GET", downloadUrl, {}, true);
-          await (0, translator_1.checkStatusCode)(statusCode, content, false, true);
+          const { statusCode, content } = await this.storageHttpClient.sendRequestWithBackoff("GET", downloadUrl, { signal: options?.signal }, true);
+          if (statusCode < 200 || statusCode >= 300) {
+            await throwStorageError("Error downloading translation memory export", statusCode, content, options?.signal);
+          }
           if (fd === void 0) {
-            return await (0, utils_1.pipeToStream)(content, outputFile);
+            return await (0, utils_1.pipeToStream)(content, outputFile, options?.signal);
           }
           fileStream = fs4.createWriteStream(outputFile, { fd });
-          streamClosed = new Promise((resolve) => fileStream === null || fileStream === void 0 ? void 0 : fileStream.once("close", resolve));
-          await (0, utils_1.pipeToStream)(content, fileStream);
+          streamClosed = new Promise((resolve) => fileStream?.once("close", resolve));
+          await (0, utils_1.pipeToStream)(content, fileStream, options?.signal);
           await streamClosed;
         } catch (e5) {
           if (fd !== void 0) {
@@ -47236,6 +43781,7 @@ var require_deeplClient = __commonJS({
        * Note that the API detects the upload asynchronously, so the job keeps reporting
        * 'awaiting_input' for a while (usually well under a minute) before it completes.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param input: Path of the TMX file to import, or a Buffer or ReadStream with its content.
        * @param options: Optional displayName for the resulting translation memory (defaults to the
        * file name), contentType (defaults to 'application/xml'), fileName (required for a Buffer or
@@ -47244,101 +43790,147 @@ var require_deeplClient = __commonJS({
        * @returns {Promise<TranslationMemoryJob>} The completed import job; its result carries the
        * new translation memory ID.
        *
-       * @throws {Error} The Node error (e.g. `ENOENT`, `EISDIR`) if reading the input fails; for a
-       * file path, no request is sent.
-       * @throws {ArgumentError} If a Buffer or stream is given without fileName or displayName.
-       * @throws {DeepLError} If the import fails, the timeout is exceeded, or any error occurs while
-       * communicating with the DeepL API.
+       * @throws {ArgumentError} If the input file path does not exist; no request is sent.
+       * @throws {TranslationMemoryJobError} For any other failure: the input cannot be read (no
+       * request is sent), a Buffer or stream is given without fileName or displayName, the job
+       * creation, upload or wait fails (failure status, timeout), or any error occurs while
+       * communicating with the DeepL API. The cause is in `error`; `jobId` is set once the job was
+       * created and `job` after the first status check; `httpStatusCode` and `shouldRetry` are
+       * copied from a DeepLError cause.
        */
       async importTranslationMemoryFromFilepath(input, options) {
-        var _a2, _b, _c5;
         let fileBuffer;
-        let fileName;
         if ((0, utils_1.isString)(input)) {
-          fileName = (_a2 = options === null || options === void 0 ? void 0 : options.fileName) !== null && _a2 !== void 0 ? _a2 : path.basename(input);
-          fileBuffer = await fs4.promises.readFile(input);
-        } else {
-          fileName = (_b = options === null || options === void 0 ? void 0 : options.fileName) !== null && _b !== void 0 ? _b : options === null || options === void 0 ? void 0 : options.displayName;
-          if (!fileName) {
-            throw new errors_1.ArgumentError("options.fileName or options.displayName must be specified unless using an input file path");
+          try {
+            fileBuffer = await fs4.promises.readFile(input);
+          } catch (error3) {
+            if (error3?.code === "ENOENT") {
+              throw new errors_1.ArgumentError(`input file '${input}' does not exist`, error3);
+            }
+            throw toTranslationMemoryJobError(error3, void 0, void 0, options?.signal);
           }
-          fileBuffer = input instanceof fs4.ReadStream ? await (0, utils_1.streamToBuffer)(input) : input;
         }
-        const created = await this.createTranslationMemoryImport(fileName, fileBuffer.length, {
-          displayName: options === null || options === void 0 ? void 0 : options.displayName,
-          contentType: options === null || options === void 0 ? void 0 : options.contentType,
-          extraBodyParameters: options === null || options === void 0 ? void 0 : options.extraBodyParameters,
-          extraRequestParameters: options === null || options === void 0 ? void 0 : options.extraRequestParameters
-        });
-        await this.uploadTranslationMemoryFile(created, fileBuffer, (_c5 = options === null || options === void 0 ? void 0 : options.contentType) !== null && _c5 !== void 0 ? _c5 : "application/xml");
-        return this.waitUntilTranslationMemoryJobDone(created.jobId, options);
+        let jobId;
+        let job;
+        try {
+          let fileName;
+          if ((0, utils_1.isString)(input)) {
+            fileName = options?.fileName ?? path.basename(input);
+          } else {
+            fileName = options?.fileName ?? options?.displayName;
+            if (!fileName) {
+              throw new errors_1.ArgumentError("options.fileName or options.displayName must be specified unless using an input file path");
+            }
+            fileBuffer = input instanceof fs4.ReadStream ? await (0, utils_1.streamToBuffer)(input) : input;
+          }
+          const buffer = fileBuffer;
+          const created = await this.createTranslationMemoryImport(fileName, buffer.length, {
+            displayName: options?.displayName,
+            contentType: options?.contentType,
+            extraBodyParameters: options?.extraBodyParameters,
+            signal: options?.signal
+          });
+          jobId = created.jobId;
+          await this.uploadTranslationMemoryFile(created, buffer, options?.contentType ?? "application/xml", { signal: options?.signal });
+          return await this.internalWaitUntilTranslationMemoryJobDone(created.jobId, options, (status) => {
+            job = status;
+          });
+        } catch (error3) {
+          throw toTranslationMemoryJobError(error3, jobId, job, options?.signal);
+        }
       }
       /**
        * Exports a translation memory to a TMX file: creates the export job, waits for it to finish,
        * and writes the result to outputFile.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param translationMemory: Translation memory ID, or TranslationMemoryInfo object.
        * @param outputFile: String containing output file path, or a WriteStream to store file data.
        * @param options: Optional WaitOptions with timeoutMs limiting how long to wait for the export
-       * to finish.
+       * to finish, and signal to cancel the export.
        * @returns {Promise<TranslationMemoryJob>} The completed export job.
        *
-       * @throws {Error} The Node error (`EEXIST`, `ENOENT`, `EACCES`) if a file already exists at
-       * the output path or the output directory is missing or not writable. These are checked before
-       * the export job is created. Errors writing the output are also passed through unchanged.
-       * @throws {DeepLError} If the export fails, the timeout is exceeded, or any error occurs while
-       * communicating with the DeepL API.
+       * @throws {TranslationMemoryJobError} For any failure: a file already exists at the output
+       * path or the output directory is missing or not writable (checked before the export job is
+       * created, `jobId` and `job` unset), the job creation, wait (failure status, timeout) or
+       * download fails, writing the output fails, or any error occurs while communicating with the
+       * DeepL API. The cause is in `error`; `jobId` is set once the job was created and `job` after
+       * the first status check; `httpStatusCode` and `shouldRetry` are copied from a DeepLError
+       * cause.
        */
       async exportTranslationMemoryToFilepath(translationMemory, outputFile, options) {
-        if ((0, utils_1.isString)(outputFile)) {
-          if (fs4.existsSync(outputFile)) {
-            throw Object.assign(new Error(`EEXIST: file already exists, open '${outputFile}'`), {
-              errno: uvErrno("EEXIST"),
-              code: "EEXIST",
-              syscall: "open",
-              path: outputFile
-            });
+        let jobId;
+        let job;
+        try {
+          if ((0, utils_1.isString)(outputFile)) {
+            if (fs4.existsSync(outputFile)) {
+              throw new errors_1.DeepLError(`output file '${outputFile}' already exists`);
+            }
+            await fs4.promises.access(path.dirname(outputFile), fs4.constants.W_OK);
           }
-          await fs4.promises.access(path.dirname(outputFile), fs4.constants.W_OK);
+          const created = await this.createTranslationMemoryExport(translationMemory, options);
+          jobId = created.jobId;
+          const completed = await this.internalWaitUntilTranslationMemoryJobDone(created.jobId, options, (status) => {
+            job = status;
+          });
+          await this.downloadTranslationMemoryExport(completed, outputFile, options);
+          return completed;
+        } catch (error3) {
+          throw toTranslationMemoryJobError(error3, jobId, job, options?.signal);
         }
-        const created = await this.createTranslationMemoryExport(translationMemory);
-        const job = await this.waitUntilTranslationMemoryJobDone(created.jobId, options);
-        await this.downloadTranslationMemoryExport(job, outputFile);
-        return job;
       }
-      async createStyleRule(nameOrStyleRule, language, configuredRules, customInstructions, options) {
-        let body;
-        if (typeof nameOrStyleRule === "string") {
-          body = { name: nameOrStyleRule, language };
-          if (configuredRules !== void 0)
-            body.configured_rules = configuredRules;
-          if (customInstructions !== void 0)
-            body.custom_instructions = customInstructions;
-        } else {
-          body = nameOrStyleRule;
-        }
-        if (!body.name) {
+      /**
+       * Creates a new style rule.
+       *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param name: The name of the style rule.
+       * @param language: The language code of the style rule.
+       * @param configuredRules: Optional configured rules, sent as given as `configured_rules`,
+       *     e.g. `{ dates_and_times: { calendar_era: 'use_bc_and_ad' } }`.
+       * @param customInstructions: Optional custom instructions, sent as given as
+       *     `custom_instructions`, e.g. `[{ label, prompt, source_language: 'de' }]`. An empty
+       *     `source_language` throws an ArgumentError.
+       * @param options: Optional request options, see {@link CreateStyleRuleOptions}.
+       * @returns {Promise<StyleRuleInfo>} The created style rule info.
+       *
+       * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
+       */
+      async createStyleRule(name, language, configuredRules, customInstructions, options) {
+        if (!name) {
           throw new errors_1.ArgumentError('Parameter "name" must not be empty');
         }
-        if (!body.language) {
+        if (!language) {
           throw new errors_1.ArgumentError('Parameter "language" must not be empty');
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/style_rules", { jsonBody: addExtraBodyParametersToJson(body, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        for (const instruction of customInstructions ?? []) {
+          if (instruction.source_language !== void 0 && instruction.source_language !== null) {
+            (0, utils_1.checkLanguageCode)(instruction.source_language, "source_language");
+          }
+        }
+        const body = { name, language };
+        if (configuredRules !== void 0)
+          body.configured_rules = configuredRules;
+        if (customInstructions !== void 0)
+          body.custom_instructions = customInstructions;
+        const { content } = await this.sendCreateRequest("/v3/style_rules", {
+          jsonBody: addExtraBodyParametersToJson(body, options),
+          signal: options?.signal
+        });
         return (0, parsing_1.parseResponse)(content, parsing_1.parseStyleRuleInfo);
       }
       /**
        * Retrieves a single style rule by ID.
        *
        * @param styleRule: The style rule to retrieve, as an ID or a StyleRuleInfo object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<StyleRuleInfo>} The style rule info.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getStyleRule(styleRule) {
+      async getStyleRule(styleRule, options) {
         const styleId = extractStyleRuleId(styleRule);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/style_rules/${encodeURIComponent(styleId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/style_rules/${encodeURIComponent(styleId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseStyleRuleInfo);
       }
       /**
@@ -47356,8 +43948,8 @@ var require_deeplClient = __commonJS({
         if (!name) {
           throw new errors_1.ArgumentError('Parameter "name" must not be empty');
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/style_rules/${encodeURIComponent(styleId)}`, { jsonBody: addExtraBodyParametersToJson({ name }, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/style_rules/${encodeURIComponent(styleId)}`, { jsonBody: addExtraBodyParametersToJson({ name }, options), signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseStyleRuleInfo);
       }
       /**
@@ -47365,12 +43957,13 @@ var require_deeplClient = __commonJS({
        *
        * @param styleRule: The style rule to delete, as an ID or a StyleRuleInfo object.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteStyleRule(styleRule) {
+      async deleteStyleRule(styleRule, options) {
         const styleId = extractStyleRuleId(styleRule);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/style_rules/${encodeURIComponent(styleId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/style_rules/${encodeURIComponent(styleId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Updates the configured rules of a style rule.
@@ -47384,21 +43977,40 @@ var require_deeplClient = __commonJS({
        */
       async updateStyleRuleConfiguredRules(styleRule, configuredRules, options) {
         const styleId = extractStyleRuleId(styleRule);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `/v3/style_rules/${encodeURIComponent(styleId)}/configured_rules`, { jsonBody: addExtraBodyParametersToJson(configuredRules, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", `/v3/style_rules/${encodeURIComponent(styleId)}/configured_rules`, {
+          jsonBody: addExtraBodyParametersToJson(configuredRules, options),
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseStyleRuleInfo);
       }
-      async createStyleRuleCustomInstruction(styleRule, labelOrInstruction, prompt, sourceLanguage, options) {
+      /**
+       * Creates a custom instruction for a style rule.
+       *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
+       * @param styleRule: The style rule, as an ID or a StyleRuleInfo object.
+       * @param label: The label of the custom instruction.
+       * @param prompt: The prompt text of the custom instruction.
+       * @param sourceLanguage: Optional source language code the instruction applies to; an empty
+       *     string throws an ArgumentError.
+       * @param options: Optional request options, see {@link CreateStyleRuleCustomInstructionOptions}.
+       * @returns {Promise<CustomInstruction>} The created custom instruction.
+       *
+       * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
+       */
+      async createStyleRuleCustomInstruction(styleRule, label, prompt, sourceLanguage, options) {
         const styleId = extractStyleRuleId(styleRule);
-        const instruction = typeof labelOrInstruction === "string" ? customInstructionToWire(labelOrInstruction, prompt, sourceLanguage) : labelOrInstruction;
-        if (!instruction.label) {
+        if (!label) {
           throw new errors_1.ArgumentError('Parameter "label" must not be empty');
         }
-        if (!instruction.prompt) {
+        if (!prompt) {
           throw new errors_1.ArgumentError('Parameter "prompt" must not be empty');
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", `/v3/style_rules/${encodeURIComponent(styleId)}/custom_instructions`, { jsonBody: addExtraBodyParametersToJson(instruction, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const instruction = customInstructionToWire(label, prompt, sourceLanguage);
+        const { content } = await this.sendCreateRequest(`/v3/style_rules/${encodeURIComponent(styleId)}/custom_instructions`, {
+          jsonBody: addExtraBodyParametersToJson(instruction, options),
+          signal: options?.signal
+        });
         return (0, parsing_1.parseResponse)(content, parsing_1.parseCustomInstruction);
       }
       /**
@@ -47406,29 +44018,47 @@ var require_deeplClient = __commonJS({
        *
        * @param styleRule: The style rule, as an ID or a StyleRuleInfo object.
        * @param instructionId: The custom instruction, as an ID or a CustomInstruction object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<CustomInstruction>} The custom instruction.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getStyleRuleCustomInstruction(styleRule, instructionId) {
+      async getStyleRuleCustomInstruction(styleRule, instructionId, options) {
         const styleId = extractStyleRuleId(styleRule);
         const id = extractCustomInstructionId(instructionId);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", customInstructionPath(styleId, id));
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", customInstructionPath(styleId, id), { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseCustomInstruction);
       }
-      async updateStyleRuleCustomInstruction(styleRule, instructionId, labelOrInstruction, prompt, sourceLanguage, options) {
+      /**
+       * Updates a custom instruction for a style rule.
+       *
+       * @param styleRule: The style rule, as an ID or a StyleRuleInfo object.
+       * @param instructionId: The custom instruction to update, as an ID or a CustomInstruction object.
+       * @param label: The new label of the custom instruction.
+       * @param prompt: The new prompt text of the custom instruction.
+       * @param sourceLanguage: Optional source language code the instruction applies to; an empty
+       *     string throws an ArgumentError.
+       * @param options: Optional request options, see {@link UpdateStyleRuleCustomInstructionOptions}.
+       * @returns {Promise<CustomInstruction>} The updated custom instruction.
+       *
+       * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
+       */
+      async updateStyleRuleCustomInstruction(styleRule, instructionId, label, prompt, sourceLanguage, options) {
         const styleId = extractStyleRuleId(styleRule);
         const id = extractCustomInstructionId(instructionId);
-        const instruction = typeof labelOrInstruction === "string" ? customInstructionToWire(labelOrInstruction, prompt, sourceLanguage) : labelOrInstruction;
-        if (!instruction.label) {
+        if (!label) {
           throw new errors_1.ArgumentError('Parameter "label" must not be empty');
         }
-        if (!instruction.prompt) {
+        if (!prompt) {
           throw new errors_1.ArgumentError('Parameter "prompt" must not be empty');
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", customInstructionPath(styleId, id), { jsonBody: addExtraBodyParametersToJson(instruction, options) });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const instruction = customInstructionToWire(label, prompt, sourceLanguage);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PUT", customInstructionPath(styleId, id), {
+          jsonBody: addExtraBodyParametersToJson(instruction, options),
+          signal: options?.signal
+        });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseResponse)(content, parsing_1.parseCustomInstruction);
       }
       /**
@@ -47437,24 +44067,26 @@ var require_deeplClient = __commonJS({
        * @param styleRule: The style rule, as an ID or a StyleRuleInfo object.
        * @param instructionId: The custom instruction to delete, as an ID or a CustomInstruction object.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteStyleRuleCustomInstruction(styleRule, instructionId) {
+      async deleteStyleRuleCustomInstruction(styleRule, instructionId, options) {
         const styleId = extractStyleRuleId(styleRule);
         const id = extractCustomInstructionId(instructionId);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", customInstructionPath(styleId, id));
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", customInstructionPath(styleId, id), { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
       /**
        * Retrieves a page of the style profiles of the account.
        *
        * @param page: Page number for pagination, 0-indexed (optional, API default 0).
        * @param pageSize: Number of items per page (optional, API default 10, at most 100).
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<StyleProfile[]>} The style profiles on the page.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async listStyleProfiles(page, pageSize) {
+      async listStyleProfiles(page, pageSize, options) {
         const queryParams = new URLSearchParams();
         if (page !== void 0) {
           queryParams.append("page", String(page));
@@ -47462,14 +44094,15 @@ var require_deeplClient = __commonJS({
         if (pageSize !== void 0) {
           queryParams.append("page_size", String(pageSize));
         }
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/style_profiles", { data: queryParams });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", "/v3/style_profiles", { data: queryParams, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseStyleProfileList)(content);
       }
       /**
        * Creates a style profile. Only the name is required; options left undefined are not sent.
        * If any of the linked IDs cannot be used, the API rejects the request and creates nothing.
        *
+       * The create request is retried only when it was not sent, so a retry never duplicates it.
        * @param name: Name of the style profile.
        * @param options: Description, industry and the IDs of the glossaries, style rule lists and
        *     translation memories to link, see {@link CreateStyleProfileOptions}.
@@ -47479,22 +44112,25 @@ var require_deeplClient = __commonJS({
        */
       async createStyleProfile(name, options) {
         const body = addExtraBodyParametersToJson({ name, ...styleProfileOptionsToJson(options) }, options);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("POST", "/v3/style_profiles", { jsonBody: body });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { content } = await this.sendCreateRequest("/v3/style_profiles", {
+          jsonBody: body,
+          signal: options?.signal
+        });
         return (0, parsing_1.parseStyleProfile)(content);
       }
       /**
        * Retrieves a style profile.
        *
        * @param styleProfile: ID of the style profile, or a StyleProfile object.
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @returns {Promise<StyleProfile>} The style profile.
        *
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async getStyleProfile(styleProfile) {
+      async getStyleProfile(styleProfile, options) {
         const styleProfileId = (0, utils_1.extractStyleProfileId)(styleProfile);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("GET", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseStyleProfile)(content);
       }
       /**
@@ -47512,12 +44148,12 @@ var require_deeplClient = __commonJS({
       async updateStyleProfile(styleProfile, options) {
         const styleProfileId = (0, utils_1.extractStyleProfileId)(styleProfile);
         const fields = styleProfileOptionsToJson(options);
-        if ((options === null || options === void 0 ? void 0 : options.name) !== void 0) {
+        if (options?.name !== void 0) {
           fields.name = options.name;
         }
         const body = addExtraBodyParametersToJson(fields, options);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`, { jsonBody: body });
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("PATCH", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`, { jsonBody: body, signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
         return (0, parsing_1.parseStyleProfile)(content);
       }
       /**
@@ -47526,21 +44162,22 @@ var require_deeplClient = __commonJS({
        *
        * @param styleProfile: ID of the style profile, or a StyleProfile object.
        *
+       * @param options Optional `signal` to cancel the request, see {@link RequestOptions}.
        * @throws {DeepLError} If any error occurs while communicating with the DeepL API.
        */
-      async deleteStyleProfile(styleProfile) {
+      async deleteStyleProfile(styleProfile, options) {
         const styleProfileId = (0, utils_1.extractStyleProfileId)(styleProfile);
-        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`);
-        await (0, translator_1.checkStatusCode)(statusCode, content);
+        const { statusCode, content } = await this.httpClient.sendRequestWithBackoff("DELETE", `/v3/style_profiles/${encodeURIComponent(styleProfileId)}`, { signal: options?.signal });
+        await (0, utils_1.checkStatusCode)(statusCode, content);
       }
     };
-    exports2.DeepLClient = DeepLClient;
+    exports2.DeepLClient = DeepLClient2;
   }
 });
 
-// node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/index.js
+// node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/index.js
 var require_dist2 = __commonJS({
-  "node_modules/.pnpm/deepl-node@1.29.0_debug@4.4.3/node_modules/deepl-node/dist/index.js"(exports2) {
+  "node_modules/.pnpm/deepl-node@2.0.0_debug@4.4.3/node_modules/deepl-node/dist/index.js"(exports2) {
     "use strict";
     var __createBinding = exports2 && exports2.__createBinding || (Object.create ? (function(o3, m3, k5, k22) {
       if (k22 === void 0) k22 = k5;
@@ -47565,7 +44202,6 @@ var require_dist2 = __commonJS({
     __exportStar(require_types(), exports2);
     __exportStar(require_adminClient(), exports2);
     __exportStar(require_deeplClient(), exports2);
-    __exportStar(require_translator(), exports2);
     var utils_1 = require_utils3();
     Object.defineProperty(exports2, "isFreeAccountAuthKey", { enumerable: true, get: function() {
       return utils_1.isFreeAccountAuthKey;
@@ -48253,14 +44889,14 @@ var require_google_translate_api_x = __commonJS({
   "node_modules/.pnpm/google-translate-api-x@10.7.3/node_modules/google-translate-api-x/index.cjs"(exports2, module2) {
     "use strict";
     var translate2 = require_translate();
-    var Translator2 = require_Translator();
+    var Translator = require_Translator();
     var singleTranslate = require_singleTranslate();
     var batchTranslate = require_batchTranslate();
     var { langs, isSupported, getCode } = require_languages();
     var speak = require_speak();
     module2.exports = translate2;
     module2.exports.translate = translate2;
-    module2.exports.Translator = Translator2;
+    module2.exports.Translator = Translator;
     module2.exports.singleTranslate = singleTranslate;
     module2.exports.batchTranslate = batchTranslate;
     module2.exports.languages = langs;
@@ -48424,7 +45060,7 @@ var require_lib2 = __commonJS({
 });
 
 // node_modules/.pnpm/whatwg-url@5.0.0/node_modules/whatwg-url/lib/utils.js
-var require_utils5 = __commonJS({
+var require_utils4 = __commonJS({
   "node_modules/.pnpm/whatwg-url@5.0.0/node_modules/whatwg-url/lib/utils.js"(exports2, module2) {
     "use strict";
     module2.exports.mixin = function mixin(target, source) {
@@ -49846,7 +46482,7 @@ var require_URL = __commonJS({
   "node_modules/.pnpm/whatwg-url@5.0.0/node_modules/whatwg-url/lib/URL.js"(exports2, module2) {
     "use strict";
     var conversions = require_lib2();
-    var utils = require_utils5();
+    var utils = require_utils4();
     var Impl = require_URL_impl();
     var impl = utils.implSymbol;
     function URL2(url) {
@@ -51299,10 +47935,10 @@ var require_node_ponyfill = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/emitWarningIfUnsupportedVersion.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/emitWarningIfUnsupportedVersion.js
 var state, emitWarningIfUnsupportedVersion;
 var init_emitWarningIfUnsupportedVersion = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/emitWarningIfUnsupportedVersion.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/emitWarningIfUnsupportedVersion.js"() {
     state = {
       warningEmitted: false
     };
@@ -51330,10 +47966,10 @@ More information can be found at: https://a.co/c895JFp`);
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/longPollMiddleware.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/longPollMiddleware.js
 var longPollMiddleware, longPollMiddlewareOptions, getLongPollPlugin;
 var init_longPollMiddleware = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/longPollMiddleware.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/longPollMiddleware.js"() {
     longPollMiddleware = () => (next, context) => async (args) => {
       context.__retryLongPoll = true;
       return next(args);
@@ -51352,7 +47988,7 @@ var init_longPollMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setCredentialFeature.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setCredentialFeature.js
 function setCredentialFeature(credentials, feature, value) {
   if (!credentials.$source) {
     credentials.$source = {};
@@ -51361,11 +47997,11 @@ function setCredentialFeature(credentials, feature, value) {
   return credentials;
 }
 var init_setCredentialFeature = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setCredentialFeature.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setCredentialFeature.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setFeature.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setFeature.js
 function setFeature(context, feature, value) {
   if (!context.__aws_sdk_context) {
     context.__aws_sdk_context = {
@@ -51377,11 +48013,11 @@ function setFeature(context, feature, value) {
   context.__aws_sdk_context.features[feature] = value;
 }
 var init_setFeature = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setFeature.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setFeature.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setTokenFeature.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setTokenFeature.js
 function setTokenFeature(token, feature, value) {
   if (!token.$source) {
     token.$source = {};
@@ -51390,14 +48026,14 @@ function setTokenFeature(token, feature, value) {
   return token;
 }
 var init_setTokenFeature = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/setTokenFeature.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/setTokenFeature.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/getDefaultSocketTimeout.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/getDefaultSocketTimeout.js
 var isDefaultSocketTimeoutEnabled, getDefaultSocketTimeout;
 var init_getDefaultSocketTimeout = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/getDefaultSocketTimeout.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/getDefaultSocketTimeout.js"() {
     isDefaultSocketTimeoutEnabled = () => typeof process === "object" && process?.env?.AWS_ENABLE_DEFAULT_SOCKET_TIMEOUT_2026 === "true";
     getDefaultSocketTimeout = (requestHandler, timeoutMs) => {
       if (!isDefaultSocketTimeoutEnabled()) {
@@ -51411,18 +48047,18 @@ var init_getDefaultSocketTimeout = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/is-array-buffer/is-array-buffer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/is-array-buffer/is-array-buffer.js
 var isArrayBuffer;
 var init_is_array_buffer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/is-array-buffer/is-array-buffer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/is-array-buffer/is-array-buffer.js"() {
     isArrayBuffer = (arg) => typeof ArrayBuffer === "function" && arg instanceof ArrayBuffer || Object.prototype.toString.call(arg) === "[object ArrayBuffer]";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-buffer-from/buffer-from.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-buffer-from/buffer-from.js
 var fromArrayBuffer, fromString;
 var init_buffer_from = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-buffer-from/buffer-from.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-buffer-from/buffer-from.js"() {
     init_is_array_buffer();
     fromArrayBuffer = (input, offset = 0, length = input.byteLength - offset) => {
       if (!isArrayBuffer(input)) {
@@ -51439,10 +48075,10 @@ var init_buffer_from = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/fromBase64.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/fromBase64.js
 var BASE64_REGEX, fromBase64;
 var init_fromBase64 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/fromBase64.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/fromBase64.js"() {
     init_buffer_from();
     BASE64_REGEX = /^[A-Za-z0-9+/]*={0,2}$/;
     fromBase64 = (input) => {
@@ -51458,10 +48094,10 @@ var init_fromBase64 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.js
 var fromUtf8;
 var init_fromUtf8 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.js"() {
     init_buffer_from();
     fromUtf8 = (input) => {
       const buf2 = fromString(input, "utf8");
@@ -51470,10 +48106,10 @@ var init_fromUtf8 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.js
 var toBase64;
 var init_toBase64 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.js"() {
     init_buffer_from();
     init_fromUtf8();
     toBase64 = (_input) => {
@@ -51491,7 +48127,7 @@ var init_toBase64 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/blob/Uint8ArrayBlobAdapter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/blob/Uint8ArrayBlobAdapter.js
 function bindUint8ArrayBlobAdapter(toUtf83, fromUtf83, toBase643, fromBase642) {
   return class Uint8ArrayBlobAdapter2 extends Uint8Array {
     static fromString(source, encoding = "utf-8") {
@@ -51516,14 +48152,14 @@ function bindUint8ArrayBlobAdapter(toUtf83, fromUtf83, toBase643, fromBase642) {
   };
 }
 var init_Uint8ArrayBlobAdapter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/blob/Uint8ArrayBlobAdapter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/blob/Uint8ArrayBlobAdapter.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.js
 var toUtf8;
 var init_toUtf8 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.js"() {
     init_buffer_from();
     toUtf8 = (input) => {
       if (typeof input === "string") {
@@ -51537,7 +48173,7 @@ var init_toUtf8 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/uuid/v4.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/uuid/v4.js
 function bindV4(getRandomValues2) {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return () => crypto.randomUUID();
@@ -51552,15 +48188,15 @@ function bindV4(getRandomValues2) {
 }
 var decimalToHex;
 var init_v4 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/uuid/v4.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/uuid/v4.js"() {
     decimalToHex = Array.from({ length: 256 }, (_, i5) => i5.toString(16).padStart(2, "0"));
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/copyDocumentWithTransform.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/copyDocumentWithTransform.js
 var copyDocumentWithTransform;
 var init_copyDocumentWithTransform = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/copyDocumentWithTransform.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/copyDocumentWithTransform.js"() {
     copyDocumentWithTransform = (source, _schemaRef, _transform = (_) => _) => source;
   }
 });
@@ -51658,25 +48294,25 @@ var require_dist_cjs = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/getSmithyContext.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/getSmithyContext.js
 var import_types, getSmithyContext;
 var init_getSmithyContext = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/getSmithyContext.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/getSmithyContext.js"() {
     import_types = __toESM(require_dist_cjs());
     getSmithyContext = (context) => context[import_types.SMITHY_CONTEXT_KEY] || (context[import_types.SMITHY_CONTEXT_KEY] = {});
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/hasOwn.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/hasOwn.js
 function hasOwn(o3, k5) {
   return Object.prototype.hasOwnProperty.call(o3, k5);
 }
 var init_hasOwn = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/hasOwn.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/hasOwn.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/httpRequest.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/httpRequest.js
 function cloneQuery(query) {
   return Object.keys(query).reduce((carry, paramName) => {
     const param = query[paramName];
@@ -51688,7 +48324,7 @@ function cloneQuery(query) {
 }
 var HttpRequest;
 var init_httpRequest = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/httpRequest.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/httpRequest.js"() {
     HttpRequest = class _HttpRequest {
       method;
       protocol;
@@ -51738,10 +48374,10 @@ var init_httpRequest = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/httpResponse.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/httpResponse.js
 var HttpResponse;
 var init_httpResponse = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/httpResponse.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/httpResponse.js"() {
     HttpResponse = class {
       statusCode;
       reason;
@@ -51764,10 +48400,10 @@ var init_httpResponse = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostLabel.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostLabel.js
 var VALID_HOST_LABEL_REGEX, isValidHostLabel;
 var init_isValidHostLabel = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostLabel.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostLabel.js"() {
     VALID_HOST_LABEL_REGEX = new RegExp(`^(?!.*-$)(?!-)[a-zA-Z0-9-]{1,63}$`);
     isValidHostLabel = (value, allowSubDomains = false) => {
       if (!allowSubDomains) {
@@ -51784,20 +48420,20 @@ var init_isValidHostLabel = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostname.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostname.js
 function isValidHostname(hostname) {
   const hostPattern = /^[a-z0-9][a-z0-9.-]*[a-z0-9]$/;
   return hostPattern.test(hostname);
 }
 var init_isValidHostname = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostname.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/isValidHostname.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/normalizeProvider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/normalizeProvider.js
 var normalizeProvider;
 var init_normalizeProvider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/normalizeProvider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/normalizeProvider.js"() {
     normalizeProvider = (input) => {
       if (typeof input === "function") {
         return input;
@@ -51808,7 +48444,7 @@ var init_normalizeProvider = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/parseQueryString.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/parseQueryString.js
 function parseQueryString(querystring) {
   const query = {};
   querystring = querystring.replace(/^\?/, "");
@@ -51831,14 +48467,14 @@ function parseQueryString(querystring) {
   return query;
 }
 var init_parseQueryString = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/parseQueryString.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/parseQueryString.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/parseUrl.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/parseUrl.js
 var parseUrl;
 var init_parseUrl = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/parseUrl.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/parseUrl.js"() {
     init_parseQueryString();
     parseUrl = (url) => {
       if (typeof url === "string") {
@@ -51860,10 +48496,10 @@ var init_parseUrl = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/toEndpointV1.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/toEndpointV1.js
 var toEndpointV1;
 var init_toEndpointV1 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/toEndpointV1.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/toEndpointV1.js"() {
     init_hasOwn();
     init_parseUrl();
     toEndpointV1 = (endpoint) => {
@@ -51888,9 +48524,9 @@ var init_toEndpointV1 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/index.js
 var init_transport = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/transport/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/transport/index.js"() {
     init_getSmithyContext();
     init_hasOwn();
     init_httpRequest();
@@ -51904,10 +48540,10 @@ var init_transport = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/parse-utils.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/parse-utils.js
 var parseBoolean, expectBoolean, expectNumber, MAX_FLOAT, expectFloat32, expectLong, expectInt, expectInt32, expectShort, expectByte, expectSizedInt, castInt, expectNonNull, expectObject, expectString, expectUnion, strictParseDouble, strictParseFloat, strictParseFloat32, NUMBER_REGEX, parseNumber, limitedParseDouble, handleFloat, limitedParseFloat, limitedParseFloat32, parseFloatString, strictParseLong, strictParseInt, strictParseInt32, strictParseShort, strictParseByte, stackTraceWarning, logger;
 var init_parse_utils = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/parse-utils.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/parse-utils.js"() {
     init_transport();
     parseBoolean = (value) => {
       switch (value) {
@@ -52144,7 +48780,7 @@ var init_parse_utils = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/date-utils.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/date-utils.js
 function dateToUtcString(date2) {
   const year2 = date2.getUTCFullYear();
   const month = date2.getUTCMonth();
@@ -52161,7 +48797,7 @@ function dateToUtcString(date2) {
 }
 var DAYS, MONTHS, RFC3339, parseRfc3339DateTime, RFC3339_WITH_OFFSET, parseRfc3339DateTimeWithOffset, IMF_FIXDATE, RFC_850_DATE, ASC_TIME, parseRfc7231DateTime, parseEpochTimestamp, buildDate, parseTwoDigitYear, FIFTY_YEARS_IN_MILLIS, adjustRfc850Year, parseMonthByShortName, DAYS_IN_MONTH, validateDayOfMonth, isLeapYear, parseDateValue, parseMilliseconds, parseOffsetToMilliseconds, stripLeadingZeroes;
 var init_date_utils = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/date-utils.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/date-utils.js"() {
     init_parse_utils();
     DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -52336,10 +48972,10 @@ var init_date_utils = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/lazy-json.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/lazy-json.js
 var LazyJsonString;
 var init_lazy_json = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/lazy-json.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/lazy-json.js"() {
     LazyJsonString = function LazyJsonString2(val) {
       const str = Object.assign(new String(val), {
         deserializeJSON() {
@@ -52366,7 +49002,7 @@ var init_lazy_json = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/quote-header.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/quote-header.js
 function quoteHeader(part) {
   if (part.includes(",") || part.includes('"')) {
     part = `"${part.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
@@ -52374,11 +49010,11 @@ function quoteHeader(part) {
   return part;
 }
 var init_quote_header = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/quote-header.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/quote-header.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/schema-serde-lib/schema-date-utils.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/schema-serde-lib/schema-date-utils.js
 function range(v, min, max) {
   const _v = Number(v);
   if (_v < min || _v > max) {
@@ -52387,7 +49023,7 @@ function range(v, min, max) {
 }
 var ddd, mmm, time, date, year, RFC3339_WITH_OFFSET2, IMF_FIXDATE_NATIVE, IMF_FIXDATE2, RFC_850_DATE2, ASC_TIME2, months, _parseEpochTimestamp, _parseRfc3339DateTimeWithOffset, _parseRfc7231DateTime;
 var init_schema_date_utils = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/schema-serde-lib/schema-date-utils.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/schema-serde-lib/schema-date-utils.js"() {
     ddd = `(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)(?:[ne|u?r]?s?day)?`;
     mmm = `(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)`;
     time = `(\\d?\\d):(\\d{2}):(\\d{2})(?:\\.(\\d+))?`;
@@ -52486,7 +49122,7 @@ var init_schema_date_utils = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/split-every.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/split-every.js
 function splitEvery(value, delimiter, numDelimiters) {
   if (numDelimiters <= 0 || !Number.isInteger(numDelimiters)) {
     throw new Error("Invalid number of delimiters (" + numDelimiters + ") for splitEvery.");
@@ -52514,14 +49150,14 @@ function splitEvery(value, delimiter, numDelimiters) {
   return compoundSegments;
 }
 var init_split_every = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/split-every.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/split-every.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/split-header.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/split-header.js
 var splitHeader;
 var init_split_header = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/split-header.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/split-header.js"() {
     splitHeader = (value) => {
       const z = value.length;
       const values = [];
@@ -52563,13 +49199,13 @@ var init_split_header = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/value/NumericValue.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/value/NumericValue.js
 function nv(input) {
   return new NumericValue(String(input), "bigDecimal");
 }
 var format, NumericValue;
 var init_NumericValue = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/value/NumericValue.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/value/NumericValue.js"() {
     format = /^-?((0|[1-9]\d*)(\.\d+)?|\.\d+)([eE][+-]?\d+)?$/;
     NumericValue = class _NumericValue {
       string;
@@ -52595,7 +49231,7 @@ var init_NumericValue = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-hex-encoding/hex-encoding.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-hex-encoding/hex-encoding.js
 function fromHex(encoded) {
   if (encoded.length % 2 !== 0) {
     throw new Error("Hex encoded strings must have an even number length");
@@ -52620,7 +49256,7 @@ function toHex(bytes) {
 }
 var SHORT_TO_HEX, HEX_TO_SHORT;
 var init_hex_encoding = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-hex-encoding/hex-encoding.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-hex-encoding/hex-encoding.js"() {
     SHORT_TO_HEX = {};
     HEX_TO_SHORT = {};
     for (let i5 = 0; i5 < 256; i5++) {
@@ -52634,10 +49270,10 @@ var init_hex_encoding = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-body-length/calculateBodyLength.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-body-length/calculateBodyLength.js
 var import_node_fs2, calculateBodyLength;
 var init_calculateBodyLength = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-body-length/calculateBodyLength.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-body-length/calculateBodyLength.js"() {
     import_node_fs2 = require("node:fs");
     calculateBodyLength = (body) => {
       if (!body) {
@@ -52663,10 +49299,10 @@ var init_calculateBodyLength = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUint8Array.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUint8Array.js
 var toUint8Array;
 var init_toUint8Array = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUint8Array.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUint8Array.js"() {
     init_fromUtf8();
     toUint8Array = (data) => {
       if (data instanceof Uint8Array) {
@@ -52683,7 +49319,7 @@ var init_toUint8Array = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/concatBytes.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/concatBytes.js
 function concatBytes(arrays, length) {
   if (length === void 0) {
     length = 0;
@@ -52700,14 +49336,14 @@ function concatBytes(arrays, length) {
   return result;
 }
 var init_concatBytes = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/concatBytes.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/concatBytes.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/deserializerMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/deserializerMiddleware.js
 var deserializerMiddleware, findHeader;
 var init_deserializerMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/deserializerMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/deserializerMiddleware.js"() {
     init_transport();
     deserializerMiddleware = (options, deserializer) => (next, context) => async (args) => {
       const { response } = await next(args);
@@ -52765,10 +49401,10 @@ var init_deserializerMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/ProviderError.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/ProviderError.js
 var ProviderError2;
 var init_ProviderError = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/ProviderError.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/ProviderError.js"() {
     ProviderError2 = class _ProviderError extends Error {
       name = "ProviderError";
       tryNextLink;
@@ -52794,10 +49430,10 @@ var init_ProviderError = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/CredentialsProviderError.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/CredentialsProviderError.js
 var CredentialsProviderError;
 var init_CredentialsProviderError = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/CredentialsProviderError.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/CredentialsProviderError.js"() {
     init_ProviderError();
     CredentialsProviderError = class _CredentialsProviderError extends ProviderError2 {
       name = "CredentialsProviderError";
@@ -52809,10 +49445,10 @@ var init_CredentialsProviderError = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/TokenProviderError.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/TokenProviderError.js
 var TokenProviderError;
 var init_TokenProviderError = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/TokenProviderError.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/TokenProviderError.js"() {
     init_ProviderError();
     TokenProviderError = class _TokenProviderError extends ProviderError2 {
       name = "TokenProviderError";
@@ -52824,10 +49460,10 @@ var init_TokenProviderError = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/chain.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/chain.js
 var chain;
 var init_chain = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/chain.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/chain.js"() {
     init_ProviderError();
     chain = (...providers) => async () => {
       if (providers.length === 0) {
@@ -52851,18 +49487,18 @@ var init_chain = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/fromValue.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/fromValue.js
 var fromValue;
 var init_fromValue = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/fromValue.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/fromValue.js"() {
     fromValue = (staticValue) => () => Promise.resolve(staticValue);
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/memoize.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/memoize.js
 var memoize;
 var init_memoize = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/property-provider/memoize.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/property-provider/memoize.js"() {
     memoize = (provider, isExpired, requiresRefresh) => {
       let resolved;
       let pending;
@@ -52910,10 +49546,10 @@ var init_memoize = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/booleanSelector.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/booleanSelector.js
 var booleanSelector;
 var init_booleanSelector = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/booleanSelector.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/booleanSelector.js"() {
     booleanSelector = (obj, key, type) => {
       if (!(key in obj)) {
         return void 0;
@@ -52929,10 +49565,10 @@ var init_booleanSelector = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/numberSelector.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/numberSelector.js
 var numberSelector;
 var init_numberSelector = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/numberSelector.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/numberSelector.js"() {
     numberSelector = (obj, key, type) => {
       if (!(key in obj)) {
         return void 0;
@@ -52946,10 +49582,10 @@ var init_numberSelector = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/types.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/types.js
 var SelectorType;
 var init_types = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/types.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/util-config-provider/types.js"() {
     (function(SelectorType2) {
       SelectorType2["ENV"] = "env";
       SelectorType2["CONFIG"] = "shared config entry";
@@ -52957,10 +49593,10 @@ var init_types = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getHomeDir.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getHomeDir.js
 var import_node_os, import_node_path, homeDirCache, getHomeDirCacheKey, getHomeDir;
 var init_getHomeDir = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getHomeDir.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getHomeDir.js"() {
     import_node_os = require("node:os");
     import_node_path = require("node:path");
     homeDirCache = {};
@@ -52990,20 +49626,20 @@ var init_getHomeDir = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getProfileName.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getProfileName.js
 var ENV_PROFILE, DEFAULT_PROFILE, getProfileName;
 var init_getProfileName = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getProfileName.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getProfileName.js"() {
     ENV_PROFILE = "AWS_PROFILE";
     DEFAULT_PROFILE = "default";
     getProfileName = (init) => init.profile || process.env[ENV_PROFILE] || DEFAULT_PROFILE;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFilepath.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFilepath.js
 var import_node_crypto, import_node_path2, getSSOTokenFilepath;
 var init_getSSOTokenFilepath = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFilepath.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFilepath.js"() {
     import_node_crypto = require("node:crypto");
     import_node_path2 = require("node:path");
     init_getHomeDir();
@@ -53015,10 +49651,10 @@ var init_getSSOTokenFilepath = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFromFile.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFromFile.js
 var import_promises, tokenIntercept, getSSOTokenFromFile;
 var init_getSSOTokenFromFile = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFromFile.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSSOTokenFromFile.js"() {
     import_promises = require("node:fs/promises");
     init_getSSOTokenFilepath();
     tokenIntercept = {};
@@ -53033,18 +49669,18 @@ var init_getSSOTokenFromFile = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/constants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/constants.js
 var CONFIG_PREFIX_SEPARATOR;
 var init_constants = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/constants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/constants.js"() {
     CONFIG_PREFIX_SEPARATOR = ".";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigData.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigData.js
 var import_types2, getConfigData;
 var init_getConfigData = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigData.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigData.js"() {
     import_types2 = __toESM(require_dist_cjs());
     init_constants();
     getConfigData = (data) => Object.entries(data).filter(([key]) => {
@@ -53064,10 +49700,10 @@ var init_getConfigData = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigFilepath.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigFilepath.js
 var import_node_path3, ENV_CONFIG_PATH, getConfigFilepath;
 var init_getConfigFilepath = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigFilepath.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getConfigFilepath.js"() {
     import_node_path3 = require("node:path");
     init_getHomeDir();
     ENV_CONFIG_PATH = "AWS_CONFIG_FILE";
@@ -53075,10 +49711,10 @@ var init_getConfigFilepath = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getCredentialsFilepath.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getCredentialsFilepath.js
 var import_node_path4, ENV_CREDENTIALS_PATH, getCredentialsFilepath;
 var init_getCredentialsFilepath = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getCredentialsFilepath.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getCredentialsFilepath.js"() {
     import_node_path4 = require("node:path");
     init_getHomeDir();
     ENV_CREDENTIALS_PATH = "AWS_SHARED_CREDENTIALS_FILE";
@@ -53086,10 +49722,10 @@ var init_getCredentialsFilepath = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseIni.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseIni.js
 var import_types3, prefixKeyRegex, profileNameBlockList, parseIni;
 var init_parseIni = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseIni.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseIni.js"() {
     import_types3 = __toESM(require_dist_cjs());
     init_constants();
     prefixKeyRegex = /^([\w-]+)\s(["'])?([\w-@+.%:/]+)\2$/;
@@ -53142,10 +49778,10 @@ var init_parseIni = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/readFile.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/readFile.js
 var import_promises2, filePromises, fileIntercept, readFile2;
 var init_readFile = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/readFile.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/readFile.js"() {
     import_promises2 = require("node:fs/promises");
     filePromises = {};
     fileIntercept = {};
@@ -53161,10 +49797,10 @@ var init_readFile = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSharedConfigFiles.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSharedConfigFiles.js
 var import_node_path5, swallowError, loadSharedConfigFiles;
 var init_loadSharedConfigFiles = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSharedConfigFiles.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSharedConfigFiles.js"() {
     import_node_path5 = require("node:path");
     init_getConfigData();
     init_getConfigFilepath();
@@ -53202,20 +49838,20 @@ var init_loadSharedConfigFiles = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSsoSessionData.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSsoSessionData.js
 var import_types4, getSsoSessionData;
 var init_getSsoSessionData = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSsoSessionData.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/getSsoSessionData.js"() {
     import_types4 = __toESM(require_dist_cjs());
     init_loadSharedConfigFiles();
     getSsoSessionData = (data) => Object.entries(data).filter(([key]) => key.startsWith(import_types4.IniSectionType.SSO_SESSION + CONFIG_PREFIX_SEPARATOR)).reduce((acc, [key, value]) => ({ ...acc, [key.substring(key.indexOf(CONFIG_PREFIX_SEPARATOR) + 1)]: value }), {});
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSsoSessionData.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSsoSessionData.js
 var swallowError2, loadSsoSessionData;
 var init_loadSsoSessionData = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSsoSessionData.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/loadSsoSessionData.js"() {
     init_getConfigFilepath();
     init_getSsoSessionData();
     init_parseIni();
@@ -53225,10 +49861,10 @@ var init_loadSsoSessionData = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/mergeConfigFiles.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/mergeConfigFiles.js
 var mergeConfigFiles;
 var init_mergeConfigFiles = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/mergeConfigFiles.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/mergeConfigFiles.js"() {
     mergeConfigFiles = (...files) => {
       const merged = {};
       for (const file of files) {
@@ -53245,10 +49881,10 @@ var init_mergeConfigFiles = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseKnownFiles.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseKnownFiles.js
 var parseKnownFiles;
 var init_parseKnownFiles = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseKnownFiles.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/parseKnownFiles.js"() {
     init_loadSharedConfigFiles();
     init_mergeConfigFiles();
     parseKnownFiles = async (init) => {
@@ -53258,10 +49894,10 @@ var init_parseKnownFiles = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/externalDataInterceptor.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/externalDataInterceptor.js
 var externalDataInterceptor;
 var init_externalDataInterceptor = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/externalDataInterceptor.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/shared-ini-file-loader/externalDataInterceptor.js"() {
     init_getSSOTokenFromFile();
     init_readFile();
     externalDataInterceptor = {
@@ -53281,7 +49917,7 @@ var init_externalDataInterceptor = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/getSelectorName.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/getSelectorName.js
 function getSelectorName(functionString) {
   try {
     const constants3 = new Set(Array.from(functionString.match(/([A-Z_]){3,}/g) ?? []));
@@ -53294,14 +49930,14 @@ function getSelectorName(functionString) {
   }
 }
 var init_getSelectorName = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/getSelectorName.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/getSelectorName.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromEnv.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromEnv.js
 var fromEnv;
 var init_fromEnv = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromEnv.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromEnv.js"() {
     init_CredentialsProviderError();
     init_getSelectorName();
     fromEnv = (envVarSelector, options) => async () => {
@@ -53318,10 +49954,10 @@ var init_fromEnv = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromSharedConfigFiles.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromSharedConfigFiles.js
 var fromSharedConfigFiles;
 var init_fromSharedConfigFiles = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromSharedConfigFiles.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromSharedConfigFiles.js"() {
     init_CredentialsProviderError();
     init_getProfileName();
     init_loadSharedConfigFiles();
@@ -53346,20 +49982,20 @@ var init_fromSharedConfigFiles = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromStatic.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromStatic.js
 var isFunction, fromStatic;
 var init_fromStatic = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromStatic.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/fromStatic.js"() {
     init_fromValue();
     isFunction = (func) => typeof func === "function";
     fromStatic = (defaultValue) => isFunction(defaultValue) ? async () => await defaultValue() : fromValue(defaultValue);
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/configLoader.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/configLoader.js
 var loadConfig;
 var init_configLoader = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/configLoader.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/node-config-provider/configLoader.js"() {
     init_chain();
     init_memoize();
     init_fromEnv();
@@ -53373,10 +50009,10 @@ var init_configLoader = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseDualstackEndpointConfigOptions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseDualstackEndpointConfigOptions.js
 var ENV_USE_DUALSTACK_ENDPOINT, CONFIG_USE_DUALSTACK_ENDPOINT, DEFAULT_USE_DUALSTACK_ENDPOINT, NODE_USE_DUALSTACK_ENDPOINT_CONFIG_OPTIONS, nodeDualstackConfigSelectors;
 var init_NodeUseDualstackEndpointConfigOptions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseDualstackEndpointConfigOptions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseDualstackEndpointConfigOptions.js"() {
     init_booleanSelector();
     init_types();
     ENV_USE_DUALSTACK_ENDPOINT = "AWS_USE_DUALSTACK_ENDPOINT";
@@ -53395,10 +50031,10 @@ var init_NodeUseDualstackEndpointConfigOptions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseFipsEndpointConfigOptions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseFipsEndpointConfigOptions.js
 var ENV_USE_FIPS_ENDPOINT, CONFIG_USE_FIPS_ENDPOINT, DEFAULT_USE_FIPS_ENDPOINT, NODE_USE_FIPS_ENDPOINT_CONFIG_OPTIONS, nodeFipsConfigSelectors;
 var init_NodeUseFipsEndpointConfigOptions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseFipsEndpointConfigOptions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/NodeUseFipsEndpointConfigOptions.js"() {
     init_booleanSelector();
     init_types();
     ENV_USE_FIPS_ENDPOINT = "AWS_USE_FIPS_ENDPOINT";
@@ -53417,10 +50053,10 @@ var init_NodeUseFipsEndpointConfigOptions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/middleware-stack/MiddlewareStack.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/middleware-stack/MiddlewareStack.js
 var getAllAliases, getMiddlewareNameWithAliases, constructStack, stepWeights, priorityWeights;
 var init_MiddlewareStack = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/middleware-stack/MiddlewareStack.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/middleware-stack/MiddlewareStack.js"() {
     getAllAliases = (name, aliases) => {
       const _aliases = [];
       if (name) {
@@ -53691,28 +50327,28 @@ var init_MiddlewareStack = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidFunction.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidFunction.js
 var invalidFunction;
 var init_invalidFunction = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidFunction.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidFunction.js"() {
     invalidFunction = (message) => () => {
       throw new Error(message);
     };
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidProvider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidProvider.js
 var invalidProvider;
 var init_invalidProvider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidProvider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/invalid-dependency/invalidProvider.js"() {
     invalidProvider = (message) => () => Promise.reject(message);
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/circularReplacer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/circularReplacer.js
 var getCircularReplacer;
 var init_circularReplacer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/circularReplacer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/circularReplacer.js"() {
     getCircularReplacer = () => {
       const seen = /* @__PURE__ */ new WeakSet();
       return (key, value) => {
@@ -53728,20 +50364,20 @@ var init_circularReplacer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/sleep.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/sleep.js
 var sleep;
 var init_sleep = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/sleep.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/sleep.js"() {
     sleep = (seconds) => {
       return new Promise((resolve) => setTimeout(resolve, seconds * 1e3));
     };
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/waiter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/waiter.js
 var waiterServiceDefaults, WaiterState, checkExceptions;
 var init_waiter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/waiter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/waiter.js"() {
     init_circularReplacer();
     waiterServiceDefaults = {
       minDelay: 2,
@@ -53777,10 +50413,10 @@ var init_waiter = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/poller.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/poller.js
 var runPolling, checkWarn403, createMessageFromResponse, exponentialBackoffWithJitter, randomInRange;
 var init_poller = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/poller.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/poller.js"() {
     init_circularReplacer();
     init_sleep();
     init_waiter();
@@ -53869,10 +50505,10 @@ var init_poller = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/validate.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/validate.js
 var validateWaiterOptions;
 var init_validate = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/validate.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/utils/validate.js"() {
     validateWaiterOptions = (options) => {
       if (options.maxWaitTime <= 0) {
         throw new Error(`WaiterConfiguration.maxWaitTime must be greater than 0`);
@@ -53889,10 +50525,10 @@ var init_validate = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/createWaiter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/createWaiter.js
 var abortTimeout, createWaiter;
 var init_createWaiter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/createWaiter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/util-waiter/createWaiter.js"() {
     init_poller();
     init_validate();
     init_waiter();
@@ -53943,10 +50579,10 @@ var init_createWaiter = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client.js
 var Client;
 var init_client = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client.js"() {
     init_MiddlewareStack();
     Client = class {
       config;
@@ -53997,10 +50633,10 @@ var init_client = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/deref.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/deref.js
 var deref;
 var init_deref = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/deref.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/deref.js"() {
     deref = (schemaRef) => {
       if (typeof schemaRef === "function") {
         return schemaRef();
@@ -54010,10 +50646,10 @@ var init_deref = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/operation.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/operation.js
 var operation;
 var init_operation = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/operation.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/operation.js"() {
     operation = (namespace, name, traits, input, output) => ({
       name,
       namespace,
@@ -54024,10 +50660,10 @@ var init_operation = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaDeserializationMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaDeserializationMiddleware.js
 var schemaDeserializationMiddleware, findHeader2;
 var init_schemaDeserializationMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaDeserializationMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaDeserializationMiddleware.js"() {
     init_transport();
     init_operation();
     schemaDeserializationMiddleware = (config) => (next, context) => async (args) => {
@@ -54091,10 +50727,10 @@ var init_schemaDeserializationMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaSerializationMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaSerializationMiddleware.js
 var schemaSerializationMiddleware;
 var init_schemaSerializationMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaSerializationMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/schemaSerializationMiddleware.js"() {
     init_transport();
     init_operation();
     schemaSerializationMiddleware = (config) => (next, context) => async (args) => {
@@ -54114,7 +50750,7 @@ var init_schemaSerializationMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/getSchemaSerdePlugin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/getSchemaSerdePlugin.js
 function getSchemaSerdePlugin(config) {
   return {
     applyToStack: (commandStack) => {
@@ -54126,7 +50762,7 @@ function getSchemaSerdePlugin(config) {
 }
 var deserializerMiddlewareOption, serializerMiddlewareOption;
 var init_getSchemaSerdePlugin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/middleware/getSchemaSerdePlugin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/middleware/getSchemaSerdePlugin.js"() {
     init_schemaDeserializationMiddleware();
     init_schemaSerializationMiddleware();
     deserializerMiddlewareOption = {
@@ -54144,10 +50780,10 @@ var init_getSchemaSerdePlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/Schema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/Schema.js
 var Schema;
 var init_Schema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/Schema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/Schema.js"() {
     Schema = class {
       name;
       namespace;
@@ -54171,10 +50807,10 @@ var init_Schema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ListSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ListSchema.js
 var ListSchema, list;
 var init_ListSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ListSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ListSchema.js"() {
     init_Schema();
     ListSchema = class _ListSchema extends Schema {
       static symbol = /* @__PURE__ */ Symbol.for("@smithy/lis");
@@ -54190,10 +50826,10 @@ var init_ListSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/MapSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/MapSchema.js
 var MapSchema, map;
 var init_MapSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/MapSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/MapSchema.js"() {
     init_Schema();
     MapSchema = class _MapSchema extends Schema {
       static symbol = /* @__PURE__ */ Symbol.for("@smithy/map");
@@ -54211,10 +50847,10 @@ var init_MapSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/OperationSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/OperationSchema.js
 var OperationSchema, op;
 var init_OperationSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/OperationSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/OperationSchema.js"() {
     init_Schema();
     OperationSchema = class _OperationSchema extends Schema {
       static symbol = /* @__PURE__ */ Symbol.for("@smithy/ope");
@@ -54232,10 +50868,10 @@ var init_OperationSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/StructureSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/StructureSchema.js
 var StructureSchema, struct;
 var init_StructureSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/StructureSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/StructureSchema.js"() {
     init_Schema();
     StructureSchema = class _StructureSchema extends Schema {
       static symbol = /* @__PURE__ */ Symbol.for("@smithy/str");
@@ -54253,10 +50889,10 @@ var init_StructureSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ErrorSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ErrorSchema.js
 var ErrorSchema, error2;
 var init_ErrorSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ErrorSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/ErrorSchema.js"() {
     init_Schema();
     init_StructureSchema();
     ErrorSchema = class _ErrorSchema extends StructureSchema {
@@ -54275,7 +50911,7 @@ var init_ErrorSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/translateTraits.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/translateTraits.js
 function translateTraits(indicator) {
   if (typeof indicator === "object") {
     return indicator;
@@ -54303,12 +50939,12 @@ function translateTraits(indicator) {
 }
 var traitsCache;
 var init_translateTraits = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/translateTraits.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/translateTraits.js"() {
     traitsCache = [];
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/NormalizedSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/NormalizedSchema.js
 function member(memberSchema, memberName) {
   if (memberSchema instanceof NormalizedSchema) {
     return Object.assign(memberSchema, {
@@ -54321,7 +50957,7 @@ function member(memberSchema, memberName) {
 }
 var anno, simpleSchemaCacheN, simpleSchemaCacheS, NormalizedSchema, isMemberSchema, isStaticSchema;
 var init_NormalizedSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/NormalizedSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/NormalizedSchema.js"() {
     init_deref();
     init_translateTraits();
     anno = {
@@ -54597,10 +51233,10 @@ var init_NormalizedSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/SimpleSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/SimpleSchema.js
 var SimpleSchema, sim, simAdapter;
 var init_SimpleSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/SimpleSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/SimpleSchema.js"() {
     init_Schema();
     SimpleSchema = class _SimpleSchema extends Schema {
       static symbol = /* @__PURE__ */ Symbol.for("@smithy/sim");
@@ -54622,10 +51258,10 @@ var init_SimpleSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/sentinels.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/sentinels.js
 var SCHEMA;
 var init_sentinels = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/schemas/sentinels.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/schemas/sentinels.js"() {
     SCHEMA = {
       BLOB: 21,
       STREAMING_BLOB: 42,
@@ -54645,10 +51281,10 @@ var init_sentinels = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/TypeRegistry.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/TypeRegistry.js
 var TypeRegistry;
 var init_TypeRegistry = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/TypeRegistry.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/TypeRegistry.js"() {
     TypeRegistry = class _TypeRegistry {
       namespace;
       schemas;
@@ -54761,7 +51397,7 @@ var init_TypeRegistry = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/index.js
 var schema_exports = {};
 __export(schema_exports, {
   ErrorSchema: () => ErrorSchema,
@@ -54793,7 +51429,7 @@ __export(schema_exports, {
   translateTraits: () => translateTraits
 });
 var init_schema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/schema/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/schema/index.js"() {
     init_deref();
     init_getSchemaSerdePlugin();
     init_ListSchema();
@@ -54811,7 +51447,7 @@ var init_schema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/schemaLogFilter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/schemaLogFilter.js
 function schemaLogFilter(schema, data) {
   if (data == null) {
     return data;
@@ -54850,16 +51486,16 @@ function schemaLogFilter(schema, data) {
 }
 var SENSITIVE_STRING;
 var init_schemaLogFilter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/schemaLogFilter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/schemaLogFilter.js"() {
     init_schema();
     SENSITIVE_STRING = "***SensitiveInformation***";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/command.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/command.js
 var import_types7, operationEventStreamMarker, Command2, ClassBuilder;
 var init_command = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/command.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/command.js"() {
     import_types7 = __toESM(require_dist_cjs());
     init_MiddlewareStack();
     init_schemaLogFilter();
@@ -55016,18 +51652,18 @@ var init_command = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/constants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/constants.js
 var SENSITIVE_STRING2;
 var init_constants2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/constants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/constants.js"() {
     SENSITIVE_STRING2 = "***SensitiveInformation***";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js
 var createAggregatedClient;
 var init_create_aggregated_client = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/create-aggregated-client.js"() {
     createAggregatedClient = (commands5, Client2, options) => {
       for (const [command5, CommandCtor] of Object.entries(commands5)) {
         const methodImpl = async function(args, optionsOrCb, cb) {
@@ -55077,10 +51713,10 @@ var init_create_aggregated_client = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/exceptions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/exceptions.js
 var ServiceException, decorateServiceException;
 var init_exceptions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/exceptions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/exceptions.js"() {
     ServiceException = class _ServiceException extends Error {
       static shapeId = "smithy.ts.sdk.synthetic.nonamespace.client#ServiceException";
       $fault;
@@ -55164,10 +51800,10 @@ var init_exceptions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/default-error-handler.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/default-error-handler.js
 var throwDefaultError, withBaseException, deserializeMetadata;
 var init_default_error_handler = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/default-error-handler.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/default-error-handler.js"() {
     init_exceptions();
     throwDefaultError = ({ output, parsedBody, exceptionCtor, errorCode }) => {
       const $metadata = deserializeMetadata(output);
@@ -55193,10 +51829,10 @@ var init_default_error_handler = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/defaults-mode.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/defaults-mode.js
 var loadConfigsForDefaultMode;
 var init_defaults_mode = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/defaults-mode.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/defaults-mode.js"() {
     loadConfigsForDefaultMode = (mode) => {
       switch (mode) {
         case "standard":
@@ -55226,10 +51862,10 @@ var init_defaults_mode = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/emitWarningIfUnsupportedVersion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/emitWarningIfUnsupportedVersion.js
 var warningEmitted, emitWarningIfUnsupportedVersion2;
 var init_emitWarningIfUnsupportedVersion2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/emitWarningIfUnsupportedVersion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/emitWarningIfUnsupportedVersion.js"() {
     warningEmitted = false;
     emitWarningIfUnsupportedVersion2 = (version) => {
       if (version && !warningEmitted && parseInt(version.substring(1, version.indexOf("."))) < 16) {
@@ -55239,10 +51875,10 @@ var init_emitWarningIfUnsupportedVersion2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/checksum.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/checksum.js
 var import_types8, knownAlgorithms, getChecksumConfiguration, resolveChecksumRuntimeConfig;
 var init_checksum = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/checksum.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/checksum.js"() {
     init_transport();
     import_types8 = __toESM(require_dist_cjs());
     knownAlgorithms = Object.values(import_types8.AlgorithmId);
@@ -55297,10 +51933,10 @@ var init_checksum = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/retry.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/retry.js
 var getRetryConfiguration, resolveRetryRuntimeConfig;
 var init_retry = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/retry.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/retry.js"() {
     getRetryConfiguration = (runtimeConfig) => {
       return {
         setRetryStrategy(retryStrategy) {
@@ -55319,10 +51955,10 @@ var init_retry = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/defaultExtensionConfiguration.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/defaultExtensionConfiguration.js
 var getDefaultExtensionConfiguration, getDefaultClientConfiguration, resolveDefaultRuntimeConfig;
 var init_defaultExtensionConfiguration = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/defaultExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/extensions/defaultExtensionConfiguration.js"() {
     init_checksum();
     init_retry();
     getDefaultExtensionConfiguration = (runtimeConfig) => {
@@ -55335,18 +51971,18 @@ var init_defaultExtensionConfiguration = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-array-if-single-item.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-array-if-single-item.js
 var getArrayIfSingleItem;
 var init_get_array_if_single_item = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-array-if-single-item.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-array-if-single-item.js"() {
     getArrayIfSingleItem = (mayBeArray) => Array.isArray(mayBeArray) ? mayBeArray : [mayBeArray];
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-value-from-text-node.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-value-from-text-node.js
 var getValueFromTextNode;
 var init_get_value_from_text_node = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-value-from-text-node.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/get-value-from-text-node.js"() {
     init_transport();
     getValueFromTextNode = (obj) => {
       const textNodeName = "#text";
@@ -55365,20 +52001,20 @@ var init_get_value_from_text_node = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/is-serializable-header-value.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/is-serializable-header-value.js
 var isSerializableHeaderValue;
 var init_is_serializable_header_value = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/is-serializable-header-value.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/is-serializable-header-value.js"() {
     isSerializableHeaderValue = (value) => {
       return value != null;
     };
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/NoOpLogger.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/NoOpLogger.js
 var NoOpLogger;
 var init_NoOpLogger = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/NoOpLogger.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/NoOpLogger.js"() {
     NoOpLogger = class {
       trace() {
       }
@@ -55394,7 +52030,7 @@ var init_NoOpLogger = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/object-mapping.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/object-mapping.js
 function map2(arg0, arg1, arg2) {
   let target;
   let filter;
@@ -55426,7 +52062,7 @@ function map2(arg0, arg1, arg2) {
 }
 var convertMap, take, mapWithFilter, applyInstruction, nonNullish, pass;
 var init_object_mapping = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/object-mapping.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/object-mapping.js"() {
     init_transport();
     convertMap = (target) => {
       const output = {};
@@ -55494,10 +52130,10 @@ var init_object_mapping = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/ser-utils.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/ser-utils.js
 var serializeFloat, serializeDateTime;
 var init_ser_utils = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/ser-utils.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/ser-utils.js"() {
     serializeFloat = (value) => {
       if (value !== value) {
         return "NaN";
@@ -55515,10 +52151,10 @@ var init_ser_utils = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/serde-json.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/serde-json.js
 var _json;
 var init_serde_json = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/serde-json.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/serde-json.js"() {
     init_transport();
     _json = (obj) => {
       if (obj == null) {
@@ -55545,7 +52181,7 @@ var init_serde_json = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client-command-builder.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client-command-builder.js
 function makeBuilder(common, service, name, ep) {
   return function makeCommand(added, plugins, op2, $, smithyContext = {}) {
     const epMerged = Object.assign({}, common, added);
@@ -55557,12 +52193,12 @@ function makeBuilder(common, service, name, ep) {
   };
 }
 var init_client_command_builder = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client-command-builder.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/smithy-client/client-command-builder.js"() {
     init_command();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/index.js
 var client_exports = {};
 __export(client_exports, {
   AlgorithmId: () => import_types8.AlgorithmId,
@@ -55606,7 +52242,7 @@ __export(client_exports, {
   withBaseException: () => withBaseException
 });
 var init_client2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/client/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/client/index.js"() {
     init_MiddlewareStack();
     init_transport();
     init_transport();
@@ -55637,10 +52273,10 @@ var init_client2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveCustomEndpointsConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveCustomEndpointsConfig.js
 var resolveCustomEndpointsConfig;
 var init_resolveCustomEndpointsConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveCustomEndpointsConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveCustomEndpointsConfig.js"() {
     init_client2();
     resolveCustomEndpointsConfig = (input) => {
       const { tls, endpoint, urlParser, useDualstackEndpoint } = input;
@@ -55654,10 +52290,10 @@ var init_resolveCustomEndpointsConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/utils/getEndpointFromRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/utils/getEndpointFromRegion.js
 var getEndpointFromRegion;
 var init_getEndpointFromRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/utils/getEndpointFromRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/utils/getEndpointFromRegion.js"() {
     getEndpointFromRegion = async (input) => {
       const { tls = true } = input;
       const region = await input.region();
@@ -55676,10 +52312,10 @@ var init_getEndpointFromRegion = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveEndpointsConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveEndpointsConfig.js
 var resolveEndpointsConfig;
 var init_resolveEndpointsConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveEndpointsConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/endpointsConfig/resolveEndpointsConfig.js"() {
     init_client2();
     init_getEndpointFromRegion();
     resolveEndpointsConfig = (input) => {
@@ -55695,10 +52331,10 @@ var init_resolveEndpointsConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/constants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/constants.js
 var AWS_EXECUTION_ENV, AWS_REGION_ENV, AWS_DEFAULT_REGION_ENV, ENV_IMDS_DISABLED, DEFAULTS_MODE_OPTIONS, IMDS_REGION_PATH, IMDS_TOKEN_PATH, X_AWS_EC2_METADATA_TOKEN, X_AWS_EC2_METADATA_TOKEN_TTL;
 var init_constants3 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/constants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/constants.js"() {
     AWS_EXECUTION_ENV = "AWS_EXECUTION_ENV";
     AWS_REGION_ENV = "AWS_REGION";
     AWS_DEFAULT_REGION_ENV = "AWS_DEFAULT_REGION";
@@ -55711,10 +52347,10 @@ var init_constants3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getInstanceMetadataRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getInstanceMetadataRegion.js
 var TIMEOUT_MS, NEG_CACHE_TTL_MS, negativeCacheUntil, getInstanceMetadataRegion, cacheNegativeAndReturnUndefined, resolveImdsEndpoint, imdsRequest;
 var init_getInstanceMetadataRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getInstanceMetadataRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getInstanceMetadataRegion.js"() {
     init_constants3();
     TIMEOUT_MS = 1e3;
     NEG_CACHE_TTL_MS = 6e4;
@@ -55807,10 +52443,10 @@ var init_getInstanceMetadataRegion = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/config.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/config.js
 var REGION_ENV_NAME, REGION_INI_NAME, NODE_REGION_CONFIG_OPTIONS, NODE_REGION_CONFIG_FILE_OPTIONS;
 var init_config = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/config.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/config.js"() {
     init_getInstanceMetadataRegion();
     REGION_ENV_NAME = "AWS_REGION";
     REGION_INI_NAME = "region";
@@ -55831,10 +52467,10 @@ var init_config = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/checkRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/checkRegion.js
 var validRegions, checkRegion;
 var init_checkRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/checkRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/checkRegion.js"() {
     init_transport();
     validRegions = /* @__PURE__ */ new Set();
     checkRegion = (region, check = isValidHostLabel) => {
@@ -55851,27 +52487,27 @@ var init_checkRegion = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/isFipsRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/isFipsRegion.js
 var isFipsRegion;
 var init_isFipsRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/isFipsRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/isFipsRegion.js"() {
     isFipsRegion = (region) => typeof region === "string" && (region.startsWith("fips-") || region.endsWith("-fips"));
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getRealRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getRealRegion.js
 var getRealRegion;
 var init_getRealRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getRealRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/getRealRegion.js"() {
     init_isFipsRegion();
     getRealRegion = (region) => isFipsRegion(region) ? ["fips-aws-global", "aws-fips"].includes(region) ? "us-east-1" : region.replace(/fips-(dkr-|prod-)?|-fips/, "") : region;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/resolveRegionConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/resolveRegionConfig.js
 var resolveRegionConfig;
 var init_resolveRegionConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/resolveRegionConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionConfig/resolveRegionConfig.js"() {
     init_checkRegion();
     init_getRealRegion();
     init_isFipsRegion();
@@ -55899,34 +52535,34 @@ var init_resolveRegionConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getHostnameFromVariants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getHostnameFromVariants.js
 var getHostnameFromVariants;
 var init_getHostnameFromVariants = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getHostnameFromVariants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getHostnameFromVariants.js"() {
     getHostnameFromVariants = (variants = [], { useFipsEndpoint, useDualstackEndpoint }) => variants.find(({ tags }) => useFipsEndpoint === tags.includes("fips") && useDualstackEndpoint === tags.includes("dualstack"))?.hostname;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedHostname.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedHostname.js
 var getResolvedHostname;
 var init_getResolvedHostname = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedHostname.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedHostname.js"() {
     getResolvedHostname = (resolvedRegion, { regionHostname, partitionHostname }) => regionHostname ? regionHostname : partitionHostname ? partitionHostname.replace("{region}", resolvedRegion) : void 0;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedPartition.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedPartition.js
 var getResolvedPartition;
 var init_getResolvedPartition = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedPartition.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedPartition.js"() {
     getResolvedPartition = (region, { partitionHash }) => Object.keys(partitionHash || {}).find((key) => partitionHash[key].regions.includes(region)) ?? "aws";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedSigningRegion.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedSigningRegion.js
 var getResolvedSigningRegion;
 var init_getResolvedSigningRegion = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedSigningRegion.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getResolvedSigningRegion.js"() {
     getResolvedSigningRegion = (hostname, { signingRegion, regionRegex, useFipsEndpoint }) => {
       if (signingRegion) {
         return signingRegion;
@@ -55941,10 +52577,10 @@ var init_getResolvedSigningRegion = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getRegionInfo.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getRegionInfo.js
 var getRegionInfo;
 var init_getRegionInfo = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getRegionInfo.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/config-resolver/regionInfo/getRegionInfo.js"() {
     init_getHostnameFromVariants();
     init_getResolvedHostname();
     init_getResolvedPartition();
@@ -55977,10 +52613,10 @@ var init_getRegionInfo = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/defaultsModeConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/defaultsModeConfig.js
 var AWS_DEFAULTS_MODE_ENV, AWS_DEFAULTS_MODE_CONFIG, NODE_DEFAULTS_MODE_CONFIG_OPTIONS;
 var init_defaultsModeConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/defaultsModeConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/defaultsModeConfig.js"() {
     AWS_DEFAULTS_MODE_ENV = "AWS_DEFAULTS_MODE";
     AWS_DEFAULTS_MODE_CONFIG = "defaults_mode";
     NODE_DEFAULTS_MODE_CONFIG_OPTIONS = {
@@ -55995,10 +52631,10 @@ var init_defaultsModeConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/resolveDefaultsModeConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/resolveDefaultsModeConfig.js
 var resolveDefaultsModeConfig, resolveNodeDefaultsModeAuto, inferPhysicalRegion;
 var init_resolveDefaultsModeConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/resolveDefaultsModeConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/defaults-mode/resolveDefaultsModeConfig.js"() {
     init_config();
     init_getInstanceMetadataRegion();
     init_configLoader();
@@ -56046,7 +52682,7 @@ var init_resolveDefaultsModeConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/index.js
 var config_exports = {};
 __export(config_exports, {
   CONFIG_PREFIX_SEPARATOR: () => CONFIG_PREFIX_SEPARATOR,
@@ -56093,7 +52729,7 @@ __export(config_exports, {
   resolveRegionConfig: () => resolveRegionConfig
 });
 var init_config2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/config/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/config/index.js"() {
     init_ProviderError();
     init_CredentialsProviderError();
     init_TokenProviderError();
@@ -56126,10 +52762,10 @@ var init_config2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointUrlConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointUrlConfig.js
 var ENV_ENDPOINT_URL, CONFIG_ENDPOINT_URL, getEndpointUrlConfig;
 var init_getEndpointUrlConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointUrlConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointUrlConfig.js"() {
     init_config2();
     ENV_ENDPOINT_URL = "AWS_ENDPOINT_URL";
     CONFIG_ENDPOINT_URL = "endpoint_url";
@@ -56170,10 +52806,10 @@ var init_getEndpointUrlConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getIgnoreConfiguredEndpointUrls.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getIgnoreConfiguredEndpointUrls.js
 var ENV_IGNORE_CONFIGURED_ENDPOINT_URLS, CONFIG_IGNORE_CONFIGURED_ENDPOINT_URLS, ignoreConfiguredEndpointUrlsConfigSelectors;
 var init_getIgnoreConfiguredEndpointUrls = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getIgnoreConfiguredEndpointUrls.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getIgnoreConfiguredEndpointUrls.js"() {
     init_config2();
     ENV_IGNORE_CONFIGURED_ENDPOINT_URLS = "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS";
     CONFIG_IGNORE_CONFIGURED_ENDPOINT_URLS = "ignore_configured_endpoint_urls";
@@ -56185,10 +52821,10 @@ var init_getIgnoreConfiguredEndpointUrls = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromConfig.js
 var getEndpointFromConfig;
 var init_getEndpointFromConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromConfig.js"() {
     init_config2();
     init_getEndpointUrlConfig();
     init_getIgnoreConfiguredEndpointUrls();
@@ -56202,10 +52838,10 @@ var init_getEndpointFromConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/s3.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/s3.js
 var resolveParamsForS3, DOMAIN_PATTERN, IP_ADDRESS_PATTERN, DOTS_PATTERN, isDnsCompatibleBucketName, isArnBucketName;
 var init_s3 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/s3.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/s3.js"() {
     resolveParamsForS3 = async (endpointParams) => {
       const bucket = endpointParams?.Bucket || "";
       if (typeof endpointParams.Bucket === "string") {
@@ -56240,17 +52876,17 @@ var init_s3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/index.js
 var init_service_customizations = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/service-customizations/index.js"() {
     init_s3();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/createConfigValueProvider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/createConfigValueProvider.js
 var createConfigValueProvider;
 var init_createConfigValueProvider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/createConfigValueProvider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/createConfigValueProvider.js"() {
     createConfigValueProvider = (configKey, canonicalEndpointParamKey, config, isClientContextParam = false) => {
       const configProvider = async () => {
         let configValue;
@@ -56303,14 +52939,14 @@ var init_createConfigValueProvider = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/toEndpointV1.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/toEndpointV1.js
 var init_toEndpointV12 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/toEndpointV1.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/toEndpointV1.js"() {
     init_transport();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromInstructions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromInstructions.js
 function bindGetEndpointFromInstructions(getEndpointFromConfig2) {
   return async (commandInput, instructionsSupplier, clientConfig, context) => {
     if (!clientConfig.isCustomEndpoint && !clientConfig.ignoreConfiguredEndpointUrls) {
@@ -56345,7 +52981,7 @@ function bindGetEndpointFromInstructions(getEndpointFromConfig2) {
 }
 var resolveParams;
 var init_getEndpointFromInstructions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromInstructions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/adaptors/getEndpointFromInstructions.js"() {
     init_service_customizations();
     init_createConfigValueProvider();
     init_toEndpointV12();
@@ -56382,7 +53018,7 @@ var init_getEndpointFromInstructions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/endpointMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/endpointMiddleware.js
 function setFeature2(context, feature, value) {
   if (!context.__smithy_context) {
     context.__smithy_context = { features: {} };
@@ -56428,13 +53064,13 @@ function bindEndpointMiddleware(getEndpointFromConfig2) {
   };
 }
 var init_endpointMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/endpointMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/endpointMiddleware.js"() {
     init_transport();
     init_getEndpointFromInstructions();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/getEndpointPlugin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/getEndpointPlugin.js
 function bindGetEndpointPlugin(getEndpointFromConfig2) {
   const endpointMiddleware2 = bindEndpointMiddleware(getEndpointFromConfig2);
   return (config, instructions) => ({
@@ -56448,7 +53084,7 @@ function bindGetEndpointPlugin(getEndpointFromConfig2) {
 }
 var serializerMiddlewareOption2, endpointMiddlewareOptions;
 var init_getEndpointPlugin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/getEndpointPlugin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/getEndpointPlugin.js"() {
     init_endpointMiddleware();
     serializerMiddlewareOption2 = {
       name: "serializerMiddleware",
@@ -56467,7 +53103,7 @@ var init_getEndpointPlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointConfig.js
 function bindResolveEndpointConfig(getEndpointFromConfig2) {
   return (input) => {
     const tls = input.tls ?? true;
@@ -56493,16 +53129,16 @@ function bindResolveEndpointConfig(getEndpointFromConfig2) {
   };
 }
 var init_resolveEndpointConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointConfig.js"() {
     init_transport();
     init_toEndpointV12();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/bdd/BinaryDecisionDiagram.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/bdd/BinaryDecisionDiagram.js
 var BinaryDecisionDiagram;
 var init_BinaryDecisionDiagram = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/bdd/BinaryDecisionDiagram.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/bdd/BinaryDecisionDiagram.js"() {
     BinaryDecisionDiagram = class _BinaryDecisionDiagram {
       nodes;
       root;
@@ -56521,10 +53157,10 @@ var init_BinaryDecisionDiagram = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/cache/EndpointCache.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/cache/EndpointCache.js
 var EndpointCache;
 var init_EndpointCache = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/cache/EndpointCache.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/cache/EndpointCache.js"() {
     EndpointCache = class {
       capacity;
       data = /* @__PURE__ */ new Map();
@@ -56579,10 +53215,10 @@ var init_EndpointCache = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/EndpointError.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/EndpointError.js
 var EndpointError;
 var init_EndpointError = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/EndpointError.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/EndpointError.js"() {
     EndpointError = class extends Error {
       constructor(message) {
         super(message);
@@ -56592,22 +53228,22 @@ var init_EndpointError = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/index.js
 var init_types2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/types/index.js"() {
     init_EndpointError();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/debugId.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/debugId.js
 var debugId;
 var init_debugId = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/debugId.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/debugId.js"() {
     debugId = "endpoints";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/toDebugString.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/toDebugString.js
 function toDebugString(input) {
   if (typeof input !== "object" || input == null) {
     return input;
@@ -56621,35 +53257,35 @@ function toDebugString(input) {
   return JSON.stringify(input, null, 2);
 }
 var init_toDebugString = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/toDebugString.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/toDebugString.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/index.js
 var init_debug = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/debug/index.js"() {
     init_debugId();
     init_toDebugString();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/customEndpointFunctions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/customEndpointFunctions.js
 var customEndpointFunctions;
 var init_customEndpointFunctions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/customEndpointFunctions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/customEndpointFunctions.js"() {
     customEndpointFunctions = {};
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/booleanEquals.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/booleanEquals.js
 var booleanEquals;
 var init_booleanEquals = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/booleanEquals.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/booleanEquals.js"() {
     booleanEquals = (value1, value2) => value1 === value2;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/coalesce.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/coalesce.js
 function coalesce(...args) {
   for (const arg of args) {
     if (arg != null) {
@@ -56659,14 +53295,14 @@ function coalesce(...args) {
   return void 0;
 }
 var init_coalesce = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/coalesce.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/coalesce.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttrPathList.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttrPathList.js
 var getAttrPathList;
 var init_getAttrPathList = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttrPathList.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttrPathList.js"() {
     init_types2();
     getAttrPathList = (path) => {
       const parts = path.split(".");
@@ -56694,10 +53330,10 @@ var init_getAttrPathList = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttr.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttr.js
 var getAttr;
 var init_getAttr = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttr.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/getAttr.js"() {
     init_types2();
     init_getAttrPathList();
     getAttr = (value, path) => getAttrPathList(path).reduce((acc, index) => {
@@ -56712,44 +53348,44 @@ var init_getAttr = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isSet.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isSet.js
 var isSet;
 var init_isSet = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isSet.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isSet.js"() {
     isSet = (value) => value != null;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/ite.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/ite.js
 function ite(condition, trueValue, falseValue) {
   return condition ? trueValue : falseValue;
 }
 var init_ite = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/ite.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/ite.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/not.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/not.js
 var not;
 var init_not = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/not.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/not.js"() {
     not = (value) => !value;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isIpAddress.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isIpAddress.js
 var IP_V4_REGEX, isIpAddress;
 var init_isIpAddress = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isIpAddress.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/isIpAddress.js"() {
     IP_V4_REGEX = new RegExp(`^(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)(?:\\.(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]\\d|\\d)){3}$`);
     isIpAddress = (value) => IP_V4_REGEX.test(value) || value.startsWith("[") && value.endsWith("]");
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/parseURL.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/parseURL.js
 var import_types12, DEFAULT_PORTS, parseURL;
 var init_parseURL = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/parseURL.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/parseURL.js"() {
     import_types12 = __toESM(require_dist_cjs());
     init_isIpAddress();
     DEFAULT_PORTS = {
@@ -56800,7 +53436,7 @@ var init_parseURL = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/split.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/split.js
 function split(value, delimiter, limit) {
   if (limit === 1) {
     return [value];
@@ -56815,22 +53451,22 @@ function split(value, delimiter, limit) {
   return parts.slice(0, limit - 1).concat(parts.slice(1).join(delimiter));
 }
 var init_split = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/split.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/split.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/stringEquals.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/stringEquals.js
 var stringEquals;
 var init_stringEquals = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/stringEquals.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/stringEquals.js"() {
     stringEquals = (value1, value2) => value1 === value2;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/substring.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/substring.js
 var substring;
 var init_substring = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/substring.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/substring.js"() {
     substring = (input, start, stop, reverse) => {
       if (input == null || start >= stop || input.length < stop || /[^\u0000-\u007f]/.test(input)) {
         return null;
@@ -56843,17 +53479,17 @@ var init_substring = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/uriEncode.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/uriEncode.js
 var uriEncode;
 var init_uriEncode = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/uriEncode.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/uriEncode.js"() {
     uriEncode = (value) => encodeURIComponent(value).replace(/[!*'()]/g, (c5) => `%${c5.charCodeAt(0).toString(16).toUpperCase()}`);
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/index.js
 var init_lib = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/lib/index.js"() {
     init_booleanEquals();
     init_coalesce();
     init_getAttr();
@@ -56869,10 +53505,10 @@ var init_lib = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/endpointFunctions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/endpointFunctions.js
 var endpointFunctions;
 var init_endpointFunctions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/endpointFunctions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/endpointFunctions.js"() {
     init_lib();
     endpointFunctions = {
       booleanEquals,
@@ -56891,10 +53527,10 @@ var init_endpointFunctions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateTemplate.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateTemplate.js
 var evaluateTemplate;
 var init_evaluateTemplate = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateTemplate.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateTemplate.js"() {
     init_lib();
     evaluateTemplate = (template, options) => {
       const evaluatedTemplateArr = [];
@@ -56930,20 +53566,20 @@ var init_evaluateTemplate = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getReferenceValue.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getReferenceValue.js
 var getReferenceValue;
 var init_getReferenceValue = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getReferenceValue.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getReferenceValue.js"() {
     getReferenceValue = ({ ref }, options) => {
       return options.referenceRecord[ref] ?? options.endpointParams[ref];
     };
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateExpression.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateExpression.js
 var evaluateExpression, callFunction, group;
 var init_evaluateExpression = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateExpression.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateExpression.js"() {
     init_types2();
     init_customEndpointFunctions();
     init_endpointFunctions();
@@ -56990,17 +53626,17 @@ var init_evaluateExpression = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/callFunction.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/callFunction.js
 var init_callFunction = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/callFunction.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/callFunction.js"() {
     init_evaluateExpression();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateCondition.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateCondition.js
 var evaluateCondition;
 var init_evaluateCondition = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateCondition.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateCondition.js"() {
     init_debug();
     init_types2();
     init_callFunction();
@@ -57020,10 +53656,10 @@ var init_evaluateCondition = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointHeaders.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointHeaders.js
 var getEndpointHeaders;
 var init_getEndpointHeaders = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointHeaders.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointHeaders.js"() {
     init_types2();
     init_evaluateExpression();
     getEndpointHeaders = (headers, options) => Object.entries(headers ?? {}).reduce((acc, [headerKey, headerVal]) => {
@@ -57039,10 +53675,10 @@ var init_getEndpointHeaders = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointProperties.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointProperties.js
 var getEndpointProperties, getEndpointProperty, group2;
 var init_getEndpointProperties = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointProperties.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointProperties.js"() {
     init_types2();
     init_evaluateTemplate();
     getEndpointProperties = (properties, options) => Object.entries(properties).reduce((acc, [propertyKey, propertyVal]) => {
@@ -57074,10 +53710,10 @@ var init_getEndpointProperties = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointUrl.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointUrl.js
 var getEndpointUrl;
 var init_getEndpointUrl = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointUrl.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/getEndpointUrl.js"() {
     init_types2();
     init_evaluateExpression();
     getEndpointUrl = (endpointUrl, options) => {
@@ -57095,10 +53731,10 @@ var init_getEndpointUrl = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/decideEndpoint.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/decideEndpoint.js
 var RESULT, decideEndpoint;
 var init_decideEndpoint = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/decideEndpoint.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/decideEndpoint.js"() {
     init_types2();
     init_evaluateCondition();
     init_evaluateExpression();
@@ -57144,10 +53780,10 @@ var init_decideEndpoint = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateConditions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateConditions.js
 var evaluateConditions;
 var init_evaluateConditions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateConditions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateConditions.js"() {
     init_debug();
     init_evaluateCondition();
     evaluateConditions = (conditions = [], options) => {
@@ -57177,10 +53813,10 @@ var init_evaluateConditions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateEndpointRule.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateEndpointRule.js
 var evaluateEndpointRule;
 var init_evaluateEndpointRule = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateEndpointRule.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateEndpointRule.js"() {
     init_debug();
     init_evaluateConditions();
     init_getEndpointHeaders();
@@ -57210,10 +53846,10 @@ var init_evaluateEndpointRule = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateErrorRule.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateErrorRule.js
 var evaluateErrorRule;
 var init_evaluateErrorRule = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateErrorRule.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateErrorRule.js"() {
     init_types2();
     init_evaluateConditions();
     init_evaluateExpression();
@@ -57232,10 +53868,10 @@ var init_evaluateErrorRule = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateRules.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateRules.js
 var evaluateRules, evaluateTreeRule, group3;
 var init_evaluateRules = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateRules.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/evaluateRules.js"() {
     init_types2();
     init_evaluateConditions();
     init_evaluateEndpointRule();
@@ -57276,17 +53912,17 @@ var init_evaluateRules = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/index.js
 var init_utils = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/utils/index.js"() {
     init_evaluateRules();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/resolveEndpoint.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/resolveEndpoint.js
 var resolveEndpoint;
 var init_resolveEndpoint = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/resolveEndpoint.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/util-endpoints/resolveEndpoint.js"() {
     init_transport();
     init_debug();
     init_types2();
@@ -57316,10 +53952,10 @@ var init_resolveEndpoint = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointRequiredConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointRequiredConfig.js
 var resolveEndpointRequiredConfig;
 var init_resolveEndpointRequiredConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointRequiredConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/middleware-endpoint/resolveEndpointRequiredConfig.js"() {
     resolveEndpointRequiredConfig = (input) => {
       const { endpoint } = input;
       if (endpoint === void 0) {
@@ -57332,7 +53968,7 @@ var init_resolveEndpointRequiredConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/index.js
 var endpoints_exports = {};
 __export(endpoints_exports, {
   BinaryDecisionDiagram: () => BinaryDecisionDiagram,
@@ -57355,7 +53991,7 @@ __export(endpoints_exports, {
 });
 var getEndpointFromInstructions, resolveEndpointConfig, endpointMiddleware, getEndpointPlugin;
 var init_endpoints = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/endpoints/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/endpoints/index.js"() {
     init_getEndpointFromConfig();
     init_getEndpointFromInstructions();
     init_endpointMiddleware();
@@ -57381,10 +54017,10 @@ var init_endpoints = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serializerMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serializerMiddleware.js
 var serializerMiddleware;
 var init_serializerMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serializerMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serializerMiddleware.js"() {
     init_endpoints();
     serializerMiddleware = (options, serializer) => (next, context) => async (args) => {
       const endpointConfig = options;
@@ -57401,7 +54037,7 @@ var init_serializerMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serdePlugin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serdePlugin.js
 function getSerdePlugin(config, serializer, deserializer) {
   return {
     applyToStack: (commandStack) => {
@@ -57412,7 +54048,7 @@ function getSerdePlugin(config, serializer, deserializer) {
 }
 var deserializerMiddlewareOption2, serializerMiddlewareOption3;
 var init_serdePlugin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serdePlugin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/middleware-serde/serdePlugin.js"() {
     init_deserializerMiddleware();
     init_serializerMiddleware();
     deserializerMiddlewareOption2 = {
@@ -57430,7 +54066,7 @@ var init_serdePlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/hash-node/hash-node.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/hash-node/hash-node.js
 function castSourceData(toCast, encoding) {
   if (Buffer.isBuffer(toCast)) {
     return toCast;
@@ -57445,7 +54081,7 @@ function castSourceData(toCast, encoding) {
 }
 var import_node_crypto2, Hash;
 var init_hash_node = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/hash-node/hash-node.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/hash-node/hash-node.js"() {
     import_node_crypto2 = require("node:crypto");
     init_buffer_from();
     init_toUint8Array();
@@ -57471,10 +54107,10 @@ var init_hash_node = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.js
 var import_node_stream, ChecksumStream;
 var init_ChecksumStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.js"() {
     import_node_stream = require("node:stream");
     init_toBase64();
     ChecksumStream = class extends import_node_stream.Readable {
@@ -57553,10 +54189,10 @@ var init_ChecksumStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-type-check.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-type-check.js
 var isReadableStream, isBlob;
 var init_stream_type_check = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-type-check.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-type-check.js"() {
     isReadableStream = (stream) => typeof ReadableStream === "function" && (stream?.constructor?.name === ReadableStream.name || stream instanceof ReadableStream);
     isBlob = (blob) => {
       return typeof Blob === "function" && (blob?.constructor?.name === Blob.name || blob instanceof Blob);
@@ -57564,18 +54200,18 @@ var init_stream_type_check = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.browser.js
 var fromUtf82;
 var init_fromUtf8_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/fromUtf8.browser.js"() {
     fromUtf82 = (input) => new TextEncoder().encode(input);
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/constants-for-browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/constants-for-browser.js
 var chars, alphabetByEncoding, alphabetByValue, bitsPerLetter, bitsPerByte, maxLetterValue;
 var init_constants_for_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/constants-for-browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/constants-for-browser.js"() {
     chars = `ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/`;
     alphabetByEncoding = Object.entries(chars).reduce((acc, [i5, c5]) => {
       acc[c5] = Number(i5);
@@ -57588,7 +54224,7 @@ var init_constants_for_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.browser.js
 function toBase642(_input) {
   let input;
   if (typeof _input === "string") {
@@ -57620,16 +54256,16 @@ function toBase642(_input) {
   return str;
 }
 var init_toBase64_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-base64/toBase64.browser.js"() {
     init_fromUtf8_browser();
     init_constants_for_browser();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.browser.js
 var ReadableStreamRef, ChecksumStream2;
 var init_ChecksumStream_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/ChecksumStream.browser.js"() {
     ReadableStreamRef = typeof ReadableStream === "function" ? ReadableStream : function() {
     };
     ChecksumStream2 = class extends ReadableStreamRef {
@@ -57637,10 +54273,10 @@ var init_ChecksumStream_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.browser.js
 var createChecksumStream;
 var init_createChecksumStream_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.browser.js"() {
     init_toBase64_browser();
     init_stream_type_check();
     init_ChecksumStream_browser();
@@ -57678,7 +54314,7 @@ var init_createChecksumStream_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.js
 function createChecksumStream2(init) {
   if (typeof ReadableStream === "function" && isReadableStream(init.source)) {
     return createChecksumStream(init);
@@ -57686,17 +54322,17 @@ function createChecksumStream2(init) {
   return new ChecksumStream(init);
 }
 var init_createChecksumStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/checksum/createChecksumStream.js"() {
     init_stream_type_check();
     init_ChecksumStream();
     init_createChecksumStream_browser();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/ByteArrayCollector.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/ByteArrayCollector.js
 var ByteArrayCollector;
 var init_ByteArrayCollector = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/ByteArrayCollector.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/ByteArrayCollector.js"() {
     ByteArrayCollector = class {
       allocByteArray;
       byteLength = 0;
@@ -57732,7 +54368,7 @@ var init_ByteArrayCollector = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.browser.js
 function createBufferedReadableStream(upstream, size, logger2) {
   const reader = upstream.getReader();
   let streamBufferingLoggedWarning = false;
@@ -57824,12 +54460,12 @@ function modeOf(chunk, allowBuffer = true) {
   return -1;
 }
 var init_createBufferedReadable_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.browser.js"() {
     init_ByteArrayCollector();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.js
 function createBufferedReadable(upstream, size, logger2) {
   if (isReadableStream(upstream)) {
     return createBufferedReadableStream(upstream, size, logger2);
@@ -57885,7 +54521,7 @@ function createBufferedReadable(upstream, size, logger2) {
 }
 var import_node_stream2;
 var init_createBufferedReadable = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/createBufferedReadable.js"() {
     import_node_stream2 = require("node:stream");
     init_ByteArrayCollector();
     init_createBufferedReadable_browser();
@@ -57893,10 +54529,10 @@ var init_createBufferedReadable = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js
 var getAwsChunkedEncodingStream;
 var init_getAwsChunkedEncodingStream_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.browser.js"() {
     getAwsChunkedEncodingStream = (readableStream, options) => {
       const { base64Encoder, bodyLengthChecker, checksumAlgorithmFn, checksumLocationName, streamHasher } = options;
       const checksumRequired = base64Encoder !== void 0 && bodyLengthChecker !== void 0 && checksumAlgorithmFn !== void 0 && checksumLocationName !== void 0 && streamHasher !== void 0;
@@ -57929,7 +54565,7 @@ ${value}\r
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.js
 function getAwsChunkedEncodingStream2(stream, options) {
   const readable = stream;
   const readableStream = stream;
@@ -57982,14 +54618,14 @@ function getAwsChunkedEncodingStream2(stream, options) {
 }
 var import_node_stream3;
 var init_getAwsChunkedEncodingStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/getAwsChunkedEncodingStream.js"() {
     import_node_stream3 = require("node:stream");
     init_getAwsChunkedEncodingStream_browser();
     init_stream_type_check();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.browser.js
 async function headStream(stream, bytes) {
   let byteLengthCounter = 0;
   const chunks = [];
@@ -58021,14 +54657,14 @@ async function headStream(stream, bytes) {
   return collected;
 }
 var init_headStream_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.browser.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.js
 var import_node_stream4, headStream2, Collector;
 var init_headStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/headStream.js"() {
     import_node_stream4 = require("node:stream");
     init_concatBytes();
     init_headStream_browser();
@@ -58071,10 +54707,10 @@ var init_headStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.browser.js
 var toUtf82;
 var init_toUtf8_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-utf8/toUtf8.browser.js"() {
     toUtf82 = (input) => {
       if (typeof input === "string") {
         return input;
@@ -58087,7 +54723,7 @@ var init_toUtf8_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.browser.js
 async function collectBlob(blob) {
   return blob.arrayBuffer().then((ab) => new Uint8Array(ab));
 }
@@ -58109,7 +54745,7 @@ async function collectReadableStream(stream) {
 }
 var streamCollector;
 var init_stream_collector_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.browser.js"() {
     init_concatBytes();
     init_stream_type_check();
     streamCollector = async (stream) => {
@@ -58121,10 +54757,10 @@ var init_stream_collector_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.browser.js
 var ERR_MSG_STREAM_HAS_BEEN_TRANSFORMED, sdkStreamMixin, isBlobInstance;
 var init_sdk_stream_mixin_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.browser.js"() {
     init_toBase64_browser();
     init_hex_encoding();
     init_toUtf8_browser();
@@ -58185,10 +54821,10 @@ var init_sdk_stream_mixin_browser = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.js
 var import_node_stream5, streamCollector2, Collector2;
 var init_stream_collector = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/stream-collector.js"() {
     import_node_stream5 = require("node:stream");
     init_concatBytes();
     init_stream_collector_browser();
@@ -58225,10 +54861,10 @@ var init_stream_collector = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.js
 var import_node_stream6, ERR_MSG_STREAM_HAS_BEEN_TRANSFORMED2, sdkStreamMixin2;
 var init_sdk_stream_mixin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/sdk-stream-mixin.js"() {
     import_node_stream6 = require("node:stream");
     init_buffer_from();
     init_sdk_stream_mixin_browser();
@@ -58280,7 +54916,7 @@ var init_sdk_stream_mixin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.browser.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.browser.js
 async function splitStream(stream) {
   if (typeof stream.stream === "function") {
     stream = stream.stream();
@@ -58289,11 +54925,11 @@ async function splitStream(stream) {
   return readableStream.tee();
 }
 var init_splitStream_browser = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.browser.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.browser.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.js
 async function splitStream2(stream) {
   if (isReadableStream(stream) || isBlob(stream)) {
     return splitStream(stream);
@@ -58306,23 +54942,23 @@ async function splitStream2(stream) {
 }
 var import_node_stream7;
 var init_splitStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/util-stream/splitStream.js"() {
     import_node_stream7 = require("node:stream");
     init_splitStream_browser();
     init_stream_type_check();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/writeKey.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/writeKey.js
 function writeKey(obj) {
   Object.defineProperty(obj, "__proto__", { value: void 0, writable: true, enumerable: true, configurable: true });
 }
 var init_writeKey = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/writeKey.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/writeKey.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/index.js
 var serde_exports = {};
 __export(serde_exports, {
   ChecksumStream: () => ChecksumStream,
@@ -58402,7 +55038,7 @@ __export(serde_exports, {
 });
 var import_node_crypto3, Uint8ArrayBlobAdapter, _getRandomValues, v4, generateIdempotencyToken;
 var init_serde = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/serde/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/serde/index.js"() {
     import_node_crypto3 = require("node:crypto");
     init_fromBase64();
     init_toBase64();
@@ -58448,10 +55084,10 @@ var init_serde = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/collect-stream-body.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/collect-stream-body.js
 var collectBody;
 var init_collect_stream_body = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/collect-stream-body.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/collect-stream-body.js"() {
     init_serde();
     collectBody = async (streamBody = new Uint8Array(), context) => {
       if (streamBody instanceof Uint8Array) {
@@ -58466,7 +55102,7 @@ var init_collect_stream_body = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js
 function extendedEncodeURIComponent(str) {
   if (/^[\w.~-]+$/.test(str)) {
     return str;
@@ -58476,14 +55112,14 @@ function extendedEncodeURIComponent(str) {
   });
 }
 var init_extended_encode_uri_component = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/extended-encode-uri-component.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js
 var HTTP_BINDINGS, HttpBindingNormalizedSchema, buildHttpBindings, buildPathSegments, buildHttpOperationBindings, EMPTY_BINDINGS, getHttpOperationBindings, createBodySchema;
 var init_HttpBindingNormalizedSchema = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingNormalizedSchema.js"() {
     init_schema();
     init_serde();
     HTTP_BINDINGS = /* @__PURE__ */ Symbol.for("@smithy/schema-x");
@@ -58673,10 +55309,10 @@ var init_HttpBindingNormalizedSchema = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/SerdeContext.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/SerdeContext.js
 var SerdeContext;
 var init_SerdeContext = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/SerdeContext.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/SerdeContext.js"() {
     SerdeContext = class {
       serdeContext;
       setSerdeContext(serdeContext) {
@@ -58686,7 +55322,7 @@ var init_SerdeContext = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/chunked-blob-reader/chunked-blob-reader.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/chunked-blob-reader/chunked-blob-reader.js
 async function blobReader(blob, onChunk, chunkSize = 1024 * 1024) {
   const size = blob.size;
   let totalBytesRead = 0;
@@ -58697,14 +55333,14 @@ async function blobReader(blob, onChunk, chunkSize = 1024 * 1024) {
   }
 }
 var init_chunked_blob_reader = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/chunked-blob-reader/chunked-blob-reader.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/chunked-blob-reader/chunked-blob-reader.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-blob-browser/blobHasher.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-blob-browser/blobHasher.js
 var blobHasher;
 var init_blobHasher = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-blob-browser/blobHasher.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-blob-browser/blobHasher.js"() {
     init_chunked_blob_reader();
     blobHasher = async function blobHasher2(hashCtor, blob) {
       const hash = new hashCtor();
@@ -58716,10 +55352,10 @@ var init_blobHasher = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/HashCalculator.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/HashCalculator.js
 var import_node_stream8, HashCalculator;
 var init_HashCalculator = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/HashCalculator.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/HashCalculator.js"() {
     import_node_stream8 = require("node:stream");
     init_serde();
     HashCalculator = class extends import_node_stream8.Writable {
@@ -58740,10 +55376,10 @@ var init_HashCalculator = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/fileStreamHasher.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/fileStreamHasher.js
 var import_node_fs3, fileStreamHasher, isReadStream;
 var init_fileStreamHasher = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/fileStreamHasher.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/fileStreamHasher.js"() {
     import_node_fs3 = require("node:fs");
     init_HashCalculator();
     fileStreamHasher = (hashCtor, fileStream) => new Promise((resolve, reject) => {
@@ -58771,10 +55407,10 @@ var init_fileStreamHasher = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/readableStreamHasher.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/readableStreamHasher.js
 var readableStreamHasher;
 var init_readableStreamHasher = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/readableStreamHasher.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/hash-stream-node/readableStreamHasher.js"() {
     init_HashCalculator();
     readableStreamHasher = (hashCtor, readableStream) => {
       if (readableStream.readableFlowing !== null) {
@@ -58797,7 +55433,7 @@ var init_readableStreamHasher = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Js.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Js.js
 function compress(state2, block) {
   let a5 = state2[0], b5 = state2[1], c5 = state2[2], d5 = state2[3];
   for (let i5 = 0; i5 < 64; ++i5) {
@@ -58831,7 +55467,7 @@ function compress(state2, block) {
 }
 var Md5Js, INIT, M, S, T;
 var init_Md5Js = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Js.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Js.js"() {
     init_serde();
     Md5Js = class {
       digestLength = 16;
@@ -58893,7 +55529,7 @@ var init_Md5Js = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Node.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Node.js
 function buildNativeClass() {
   return class Md5Node {
     digestLength = 16;
@@ -58912,7 +55548,7 @@ function buildNativeClass() {
 }
 var import_node_crypto4, hasNativeCrypto, Md5Node;
 var init_Md5Node = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Node.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/md5/Md5Node.js"() {
     import_node_crypto4 = require("node:crypto");
     init_serde();
     init_Md5Js();
@@ -58928,10 +55564,10 @@ var init_Md5Node = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Js.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Js.js
 var CRC32_TABLE, ONES, Crc32Js;
 var init_Crc32Js = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Js.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Js.js"() {
     CRC32_TABLE = new Uint32Array(256);
     for (let i5 = 0; i5 < 256; ++i5) {
       let c5 = i5;
@@ -58965,7 +55601,7 @@ var init_Crc32Js = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Node.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Node.js
 function buildNativeClass2(nativeCrc32) {
   return class Crc32Node {
     digestLength = 4;
@@ -58988,7 +55624,7 @@ function buildNativeClass2(nativeCrc32) {
 }
 var zlib, zlibCrc32, Crc32Node;
 var init_Crc32Node = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Node.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/crc32/Crc32Node.js"() {
     zlib = __toESM(require("node:zlib"));
     init_Crc32Js();
     zlibCrc32 = typeof zlib.crc32 === "function" ? zlib.crc32 : void 0;
@@ -58996,10 +55632,10 @@ var init_Crc32Node = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Js.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Js.js
 var BLOCK, DIGEST_LENGTH, MAX_HASHABLE_LENGTH, Sha256Js, INIT2, K;
 var init_Sha256Js = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Js.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Js.js"() {
     init_serde();
     BLOCK = 64;
     DIGEST_LENGTH = 32;
@@ -59234,7 +55870,7 @@ var init_Sha256Js = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Node.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Node.js
 function buildNativeClass3() {
   return class Sha256Node {
     digestLength = 32;
@@ -59283,7 +55919,7 @@ function toBuffer(data) {
 }
 var import_node_crypto5, hasNativeCrypto2, Sha256Node;
 var init_Sha256Node = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Node.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256Node.js"() {
     import_node_crypto5 = require("node:crypto");
     init_Sha256Js();
     hasNativeCrypto2 = (() => {
@@ -59298,10 +55934,10 @@ var init_Sha256Node = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256WebCrypto.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256WebCrypto.js
 var digest, sign, importKey, subtle, MAX_PENDING_BYTES, Sha256WebCrypto;
 var init_Sha256WebCrypto = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256WebCrypto.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/sha256/Sha256WebCrypto.js"() {
     init_serde();
     init_Sha256Js();
     ({ digest, sign, importKey } = globalThis?.crypto?.subtle ?? {});
@@ -59374,7 +56010,7 @@ var init_Sha256WebCrypto = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/index.js
 var checksum_exports = {};
 __export(checksum_exports, {
   Crc32: () => Crc32Node,
@@ -59393,7 +56029,7 @@ __export(checksum_exports, {
   readableStreamHasher: () => readableStreamHasher
 });
 var init_checksum2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/checksum/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/checksum/index.js"() {
     init_blobHasher();
     init_fileStreamHasher();
     init_readableStreamHasher();
@@ -59408,7 +56044,7 @@ var init_checksum2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/Int64.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/Int64.js
 function negate(bytes) {
   for (let i5 = 0; i5 < 8; i5++) {
     bytes[i5] ^= 255;
@@ -59422,7 +56058,7 @@ function negate(bytes) {
 }
 var Int64;
 var init_Int64 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/Int64.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/Int64.js"() {
     init_serde();
     Int64 = class _Int64 {
       bytes;
@@ -59460,10 +56096,10 @@ var init_Int64 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/HeaderMarshaller.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/HeaderMarshaller.js
 var HeaderMarshaller, HEADER_VALUE_TYPE, BOOLEAN_TAG, BYTE_TAG, SHORT_TAG, INT_TAG, LONG_TAG, BINARY_TAG, STRING_TAG, TIMESTAMP_TAG, UUID_TAG, UUID_PATTERN, MAX_HEADER_VALUE_BYTES;
 var init_HeaderMarshaller = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/HeaderMarshaller.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/HeaderMarshaller.js"() {
     init_transport();
     init_serde();
     init_Int64();
@@ -59664,7 +56300,7 @@ var init_HeaderMarshaller = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/splitMessage.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/splitMessage.js
 function splitMessage({ byteLength, byteOffset, buffer }) {
   if (byteLength < MINIMUM_MESSAGE_LENGTH) {
     throw new Error("Provided message too short to accommodate event stream message overhead");
@@ -59693,7 +56329,7 @@ function splitMessage({ byteLength, byteOffset, buffer }) {
 }
 var PRELUDE_MEMBER_LENGTH, PRELUDE_LENGTH, CHECKSUM_LENGTH, MINIMUM_MESSAGE_LENGTH;
 var init_splitMessage = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/splitMessage.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/splitMessage.js"() {
     init_checksum2();
     PRELUDE_MEMBER_LENGTH = 4;
     PRELUDE_LENGTH = PRELUDE_MEMBER_LENGTH * 2;
@@ -59702,10 +56338,10 @@ var init_splitMessage = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/EventStreamCodec.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/EventStreamCodec.js
 var EventStreamCodec;
 var init_EventStreamCodec = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/EventStreamCodec.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/EventStreamCodec.js"() {
     init_checksum2();
     init_HeaderMarshaller();
     init_splitMessage();
@@ -59776,10 +56412,10 @@ var init_EventStreamCodec = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageDecoderStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageDecoderStream.js
 var MessageDecoderStream;
 var init_MessageDecoderStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageDecoderStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageDecoderStream.js"() {
     MessageDecoderStream = class {
       options;
       constructor(options) {
@@ -59798,10 +56434,10 @@ var init_MessageDecoderStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageEncoderStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageEncoderStream.js
 var MessageEncoderStream;
 var init_MessageEncoderStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageEncoderStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/MessageEncoderStream.js"() {
     MessageEncoderStream = class {
       options;
       constructor(options) {
@@ -59823,10 +56459,10 @@ var init_MessageEncoderStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageDecoderStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageDecoderStream.js
 var SmithyMessageDecoderStream;
 var init_SmithyMessageDecoderStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageDecoderStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageDecoderStream.js"() {
     SmithyMessageDecoderStream = class {
       options;
       constructor(options) {
@@ -59848,10 +56484,10 @@ var init_SmithyMessageDecoderStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageEncoderStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageEncoderStream.js
 var SmithyMessageEncoderStream;
 var init_SmithyMessageEncoderStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageEncoderStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-codec/SmithyMessageEncoderStream.js"() {
     SmithyMessageEncoderStream = class {
       options;
       constructor(options) {
@@ -59870,7 +56506,7 @@ var init_SmithyMessageEncoderStream = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getChunkedStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getChunkedStream.js
 function getChunkedStream(source) {
   let currentMessageTotalLength = 0;
   let currentMessagePendingLength = 0;
@@ -59936,11 +56572,11 @@ function getChunkedStream(source) {
   };
 }
 var init_getChunkedStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getChunkedStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getChunkedStream.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getUnmarshalledStream.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getUnmarshalledStream.js
 function getUnmarshalledStream(source, options) {
   const messageUnmarshaller = getMessageUnmarshaller(options.deserializer, options.toUtf8);
   return {
@@ -59988,14 +56624,14 @@ function getMessageUnmarshaller(deserializer, toUtf83) {
   };
 }
 var init_getUnmarshalledStream = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getUnmarshalledStream.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/getUnmarshalledStream.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/EventStreamMarshaller.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/EventStreamMarshaller.js
 var EventStreamMarshaller, eventStreamSerdeProvider;
 var init_EventStreamMarshaller = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/EventStreamMarshaller.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-universal/EventStreamMarshaller.js"() {
     init_EventStreamCodec();
     init_MessageDecoderStream();
     init_MessageEncoderStream();
@@ -60029,7 +56665,7 @@ var init_EventStreamMarshaller = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/EventStreamMarshaller.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/EventStreamMarshaller.js
 async function* readableToIterable(readStream) {
   let streamEnded = false;
   let generationEnded = false;
@@ -60058,7 +56694,7 @@ async function* readableToIterable(readStream) {
 }
 var import_node_stream9, EventStreamMarshaller2, eventStreamSerdeProvider2;
 var init_EventStreamMarshaller2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/EventStreamMarshaller.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/EventStreamMarshaller.js"() {
     import_node_stream9 = require("node:stream");
     init_EventStreamMarshaller();
     EventStreamMarshaller2 = class {
@@ -60081,10 +56717,10 @@ var init_EventStreamMarshaller2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/utils.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/utils.js
 var readableStreamToIterable, iterableToReadableStream;
 var init_utils2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/utils.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde/utils.js"() {
     readableStreamToIterable = (readableStream) => ({
       [Symbol.asyncIterator]: async function* () {
         const reader = readableStream.getReader();
@@ -60116,20 +56752,20 @@ var init_utils2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-config-resolver/EventStreamSerdeConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-config-resolver/EventStreamSerdeConfig.js
 var resolveEventStreamSerdeConfig;
 var init_EventStreamSerdeConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-config-resolver/EventStreamSerdeConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/eventstream-serde-config-resolver/EventStreamSerdeConfig.js"() {
     resolveEventStreamSerdeConfig = (input) => Object.assign(input, {
       eventStreamMarshaller: input.eventStreamSerdeProvider(input)
     });
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/EventStreamSerde.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/EventStreamSerde.js
 var EventStreamSerde;
 var init_EventStreamSerde = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/EventStreamSerde.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/EventStreamSerde.js"() {
     init_transport();
     init_schema();
     init_serde();
@@ -60405,7 +57041,7 @@ var init_EventStreamSerde = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/index.js
 var event_streams_exports = {};
 __export(event_streams_exports, {
   EventStreamCodec: () => EventStreamCodec,
@@ -60428,7 +57064,7 @@ __export(event_streams_exports, {
   universalEventStreamSerdeProvider: () => eventStreamSerdeProvider
 });
 var init_event_streams = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/event-streams/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/event-streams/index.js"() {
     init_EventStreamCodec();
     init_HeaderMarshaller();
     init_Int64();
@@ -60446,10 +57082,10 @@ var init_event_streams = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpProtocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpProtocol.js
 var HttpProtocol;
 var init_HttpProtocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpProtocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpProtocol.js"() {
     init_transport();
     init_schema();
     init_SerdeContext();
@@ -60649,10 +57285,10 @@ var init_HttpProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingProtocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingProtocol.js
 var HttpBindingProtocol;
 var init_HttpBindingProtocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingProtocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/HttpBindingProtocol.js"() {
     init_transport();
     init_serde();
     init_HttpBindingNormalizedSchema();
@@ -60941,10 +57577,10 @@ var init_HttpBindingProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/RpcProtocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/RpcProtocol.js
 var RpcProtocol;
 var init_RpcProtocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/RpcProtocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/RpcProtocol.js"() {
     init_transport();
     init_schema();
     init_transport();
@@ -61044,10 +57680,10 @@ var init_RpcProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/AbstractRpcV2Protocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/AbstractRpcV2Protocol.js
 var AbstractRpcV2Protocol;
 var init_AbstractRpcV2Protocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/AbstractRpcV2Protocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/AbstractRpcV2Protocol.js"() {
     init_schema();
     init_transport();
     init_RpcProtocol();
@@ -61084,10 +57720,10 @@ var init_AbstractRpcV2Protocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/resolve-path.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/resolve-path.js
 var resolvedPath;
 var init_resolve_path = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/resolve-path.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/resolve-path.js"() {
     init_extended_encode_uri_component();
     resolvedPath = (resolvedPath2, input, memberName, labelValueProvider, uriLabel, isGreedyLabel) => {
       if (input != null && input[memberName] !== void 0) {
@@ -61104,13 +57740,13 @@ var init_resolve_path = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/requestBuilder.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/requestBuilder.js
 function requestBuilder(input, context) {
   return new RequestBuilder(input, context);
 }
 var RequestBuilder;
 var init_requestBuilder = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/requestBuilder.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/requestBuilder.js"() {
     init_transport();
     init_resolve_path();
     RequestBuilder = class {
@@ -61180,10 +57816,10 @@ var init_requestBuilder = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js
 var FromStringShapeDeserializer;
 var init_FromStringShapeDeserializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/FromStringShapeDeserializer.js"() {
     init_serde();
     init_HttpBindingNormalizedSchema();
     init_SerdeContext();
@@ -61254,10 +57890,10 @@ var init_FromStringShapeDeserializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeDeserializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeDeserializer.js
 var HttpInterceptingShapeDeserializer;
 var init_HttpInterceptingShapeDeserializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeDeserializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeDeserializer.js"() {
     init_serde();
     init_HttpBindingNormalizedSchema();
     init_SerdeContext();
@@ -61308,10 +57944,10 @@ var init_HttpInterceptingShapeDeserializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/ToStringShapeSerializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/ToStringShapeSerializer.js
 var ToStringShapeSerializer;
 var init_ToStringShapeSerializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/ToStringShapeSerializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/ToStringShapeSerializer.js"() {
     init_serde();
     init_HttpBindingNormalizedSchema();
     init_SerdeContext();
@@ -61405,10 +58041,10 @@ var init_ToStringShapeSerializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeSerializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeSerializer.js
 var HttpInterceptingShapeSerializer;
 var init_HttpInterceptingShapeSerializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeSerializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/HttpInterceptingShapeSerializer.js"() {
     init_HttpBindingNormalizedSchema();
     init_ToStringShapeSerializer();
     HttpInterceptingShapeSerializer = class {
@@ -61452,7 +58088,7 @@ var init_HttpInterceptingShapeSerializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js
 function determineTimestampFormat(ns, settings) {
   if (settings.timestampFormat.useTrait) {
     const schema = ns.getSchema();
@@ -61465,14 +58101,14 @@ function determineTimestampFormat(ns, settings) {
   return bindingFormat ?? settings.timestampFormat.default;
 }
 var init_determineTimestampFormat = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/serde/determineTimestampFormat.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Field.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Field.js
 var import_types23, Field;
 var init_Field = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Field.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Field.js"() {
     import_types23 = __toESM(require_dist_cjs());
     Field = class {
       name;
@@ -61502,10 +58138,10 @@ var init_Field = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Fields.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Fields.js
 var Fields;
 var init_Fields = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Fields.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/Fields.js"() {
     Fields = class {
       entries = {};
       encoding;
@@ -61529,10 +58165,10 @@ var init_Fields = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/extensions/httpExtensionConfiguration.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/extensions/httpExtensionConfiguration.js
 var getHttpHandlerExtensionConfiguration, resolveHttpHandlerRuntimeConfig;
 var init_httpExtensionConfiguration = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/extensions/httpExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/protocol-http/extensions/httpExtensionConfiguration.js"() {
     getHttpHandlerExtensionConfiguration = (runtimeConfig) => {
       if (runtimeConfig.logger && runtimeConfig.logger.constructor?.name !== "NoOpLogger") {
         runtimeConfig.requestHandler?.updateHttpClientConfig?.(/* @__PURE__ */ Symbol.for("logger"), runtimeConfig.logger);
@@ -61563,7 +58199,7 @@ var init_httpExtensionConfiguration = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/middleware-content-length/contentLengthMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/middleware-content-length/contentLengthMiddleware.js
 function contentLengthMiddleware(bodyLengthChecker) {
   return (next) => async (args) => {
     const request = args.request;
@@ -61590,7 +58226,7 @@ function contentLengthMiddleware(bodyLengthChecker) {
 }
 var CONTENT_LENGTH_HEADER, contentLengthMiddlewareOptions, getContentLengthPlugin;
 var init_contentLengthMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/middleware-content-length/contentLengthMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/middleware-content-length/contentLengthMiddleware.js"() {
     init_transport();
     CONTENT_LENGTH_HEADER = "content-length";
     contentLengthMiddlewareOptions = {
@@ -61607,25 +58243,25 @@ var init_contentLengthMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri.js
 var escapeUri, hexEncode;
 var init_escape_uri = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri.js"() {
     escapeUri = (uri) => encodeURIComponent(uri).replace(/[!'()*]/g, hexEncode);
     hexEncode = (c5) => `%${c5.charCodeAt(0).toString(16).toUpperCase()}`;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri-path.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri-path.js
 var escapeUriPath;
 var init_escape_uri_path = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri-path.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/util-uri-escape/escape-uri-path.js"() {
     init_escape_uri();
     escapeUriPath = (uri) => uri.split("/").map(escapeUri).join("/");
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/querystring-builder/buildQueryString.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/querystring-builder/buildQueryString.js
 function buildQueryString(query) {
   const parts = [];
   for (let key of Object.keys(query).sort()) {
@@ -61646,15 +58282,15 @@ function buildQueryString(query) {
   return parts.join("&");
 }
 var init_buildQueryString = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/querystring-builder/buildQueryString.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/querystring-builder/buildQueryString.js"() {
     init_escape_uri();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js
 var SerdeContextConfig;
 var init_ConfigurableSerdeContext = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js"() {
     SerdeContextConfig = class {
       serdeContext;
       setSerdeContext(serdeContext) {
@@ -61664,10 +58300,10 @@ var init_ConfigurableSerdeContext = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/UnionSerde.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/UnionSerde.js
 var UnionSerde;
 var init_UnionSerde = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/UnionSerde.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/UnionSerde.js"() {
     UnionSerde = class {
       from;
       to;
@@ -61697,7 +58333,7 @@ var init_UnionSerde = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/detectBufferParsing.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/detectBufferParsing.js
 function detectBufferParsing() {
   if (canParseBuffer === void 0) {
     try {
@@ -61715,11 +58351,11 @@ function detectBufferParsing() {
 }
 var canParseBuffer;
 var init_detectBufferParsing = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/detectBufferParsing.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/detectBufferParsing.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReviver.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReviver.js
 function jsonReviver(key, value, context) {
   if (context?.source) {
     const numericString = context.source;
@@ -61834,12 +58470,12 @@ function expandExponentToBigInt(s2) {
   return negative ? -result : result;
 }
 var init_jsonReviver = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReviver.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReviver.js"() {
     init_serde();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/needsReviver.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/needsReviver.js
 function needsReviver(schema) {
   const ns = NormalizedSchema.of(schema);
   const raw = ns.getSchema();
@@ -61879,23 +58515,23 @@ function _check(ns, seen) {
 }
 var REVIVER_SYMBOL;
 var init_needsReviver = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/needsReviver.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/needsReviver.js"() {
     init_schema();
     REVIVER_SYMBOL = /* @__PURE__ */ Symbol.for("@aws-sdk/reviver");
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/common.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/common.js
 var collectBodyString;
 var init_common = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/common.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/common.js"() {
     init_collect_stream_body();
     init_serde();
     collectBodyString = (streamBody, context) => collectBody(streamBody, context).then((body) => (context?.utf8Encoder ?? toUtf8)(body));
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/parseJsonBody.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/parseJsonBody.js
 async function parseJsonBody(streamBody, context, schema) {
   let parsingInput;
   if (detectBufferParsing() && typeof streamBody?.[Symbol.asyncIterator] === "function") {
@@ -61928,7 +58564,7 @@ async function parseJsonBody(streamBody, context, schema) {
 }
 var parseJsonErrorBody, findKey, sanitizeErrorCode, loadRestJsonErrorCode, loadJsonRpcErrorCode, loadSmithyRpcV2JsonErrorCode, loadErrorCode;
 var init_parseJsonBody = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/parseJsonBody.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/parseJsonBody.js"() {
     init_collect_stream_body();
     init_common();
     init_detectBufferParsing();
@@ -62004,10 +58640,10 @@ var init_parseJsonBody = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeDeserializer2.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeDeserializer2.js
 var JsonShapeDeserializer2;
 var init_JsonShapeDeserializer2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeDeserializer2.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeDeserializer2.js"() {
     init_determineTimestampFormat();
     init_schema();
     init_serde();
@@ -62216,10 +58852,10 @@ var init_JsonShapeDeserializer2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonBytesStringAdapter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonBytesStringAdapter.js
 var JsonBytesStringAdapter, warned;
 var init_JsonBytesStringAdapter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonBytesStringAdapter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonBytesStringAdapter.js"() {
     init_serde();
     JsonBytesStringAdapter = class _JsonBytesStringAdapter extends Uint8Array {
       string = null;
@@ -62325,13 +58961,13 @@ var init_JsonBytesStringAdapter = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeSerializer2.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeSerializer2.js
 function alloc(size) {
   return JsonBytesStringAdapter.allocUnsafe(size);
 }
 var encoder, OPEN_BRACE, CLOSE_BRACE, OPEN_BRACKET, CLOSE_BRACKET, QUOTE, COLON, COMMA, BACKSLASH, TRUE, FALSE, NULL, ESCAPE_TABLE, INITIAL_BUFFER_SIZE, JsonShapeSerializer2;
 var init_JsonShapeSerializer2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeSerializer2.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonShapeSerializer2.js"() {
     init_determineTimestampFormat();
     init_schema();
     init_serde();
@@ -62849,10 +59485,10 @@ var init_JsonShapeSerializer2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonCodec2.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonCodec2.js
 var JsonCodec2;
 var init_JsonCodec2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonCodec2.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v2/JsonCodec2.js"() {
     init_ConfigurableSerdeContext();
     init_JsonShapeDeserializer2();
     init_JsonShapeSerializer2();
@@ -62876,10 +59512,10 @@ var init_JsonCodec2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/SmithyRpcV2JsonProtocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/SmithyRpcV2JsonProtocol.js
 var SmithyRpcV2JsonProtocol;
 var init_SmithyRpcV2JsonProtocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/SmithyRpcV2JsonProtocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/SmithyRpcV2JsonProtocol.js"() {
     init_AbstractRpcV2Protocol();
     init_schema();
     init_JsonCodec2();
@@ -62961,10 +59597,10 @@ var init_SmithyRpcV2JsonProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeDeserializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeDeserializer.js
 var JsonShapeDeserializer;
 var init_JsonShapeDeserializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeDeserializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeDeserializer.js"() {
     init_determineTimestampFormat();
     init_schema();
     init_serde();
@@ -63134,10 +59770,10 @@ var init_JsonShapeDeserializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReplacer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReplacer.js
 var NUMERIC_CONTROL_CHAR, JsonReplacer;
 var init_jsonReplacer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReplacer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/jsonReplacer.js"() {
     init_serde();
     NUMERIC_CONTROL_CHAR = String.fromCharCode(925);
     JsonReplacer = class {
@@ -63187,10 +59823,10 @@ var init_jsonReplacer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeSerializer.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeSerializer.js
 var JsonShapeSerializer;
 var init_JsonShapeSerializer = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeSerializer.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonShapeSerializer.js"() {
     init_determineTimestampFormat();
     init_schema();
     init_serde();
@@ -63393,10 +60029,10 @@ var init_JsonShapeSerializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonCodec.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonCodec.js
 var JsonCodec;
 var init_JsonCodec = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonCodec.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/json/codec-v1/JsonCodec.js"() {
     init_ConfigurableSerdeContext();
     init_JsonShapeDeserializer();
     init_JsonShapeSerializer();
@@ -63420,7 +60056,7 @@ var init_JsonCodec = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/index.js
 var protocols_exports = {};
 __export(protocols_exports, {
   AbstractRpcV2Protocol: () => AbstractRpcV2Protocol,
@@ -63467,7 +60103,7 @@ __export(protocols_exports, {
   resolvedPath: () => resolvedPath
 });
 var init_protocols = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/protocols/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/protocols/index.js"() {
     init_collect_stream_body();
     init_extended_encode_uri_component();
     init_HttpBindingProtocol();
@@ -63505,13 +60141,13 @@ var init_protocols = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-host-header/hostHeaderMiddleware.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-host-header/hostHeaderMiddleware.js
 function resolveHostHeaderConfig(input) {
   return input;
 }
 var hostHeaderMiddleware, hostHeaderMiddlewareOptions, getHostHeaderPlugin;
 var init_hostHeaderMiddleware = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-host-header/hostHeaderMiddleware.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-host-header/hostHeaderMiddleware.js"() {
     init_protocols();
     hostHeaderMiddleware = (options) => (next) => async (args) => {
       if (!HttpRequest.isInstance(args.request)) {
@@ -63546,25 +60182,30 @@ var init_hostHeaderMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-logger/loggerMiddleware.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-logger/loggerMiddleware.js
 var loggerMiddleware, loggerMiddlewareOptions, getLoggerPlugin;
 var init_loggerMiddleware = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-logger/loggerMiddleware.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-logger/loggerMiddleware.js"() {
+    init_client2();
     loggerMiddleware = () => (next, context) => async (args) => {
       try {
         const response = await next(args);
-        const { clientName, commandName, logger: logger2, dynamoDbDocumentClientOptions = {} } = context;
-        const { overrideInputFilterSensitiveLog, overrideOutputFilterSensitiveLog } = dynamoDbDocumentClientOptions;
-        const inputFilterSensitiveLog = overrideInputFilterSensitiveLog ?? context.inputFilterSensitiveLog;
-        const outputFilterSensitiveLog = overrideOutputFilterSensitiveLog ?? context.outputFilterSensitiveLog;
-        const { $metadata, ...outputWithoutMetadata } = response.output;
-        logger2?.info?.({
-          clientName,
-          commandName,
-          input: inputFilterSensitiveLog(args.input),
-          output: outputFilterSensitiveLog(outputWithoutMetadata),
-          metadata: $metadata
-        });
+        const { logger: logger2 } = context;
+        const isNoOpLogger = logger2 instanceof NoOpLogger;
+        if (logger2 && !isNoOpLogger) {
+          const { clientName, commandName, dynamoDbDocumentClientOptions = {} } = context;
+          const { overrideInputFilterSensitiveLog, overrideOutputFilterSensitiveLog } = dynamoDbDocumentClientOptions;
+          const inputFilterSensitiveLog = overrideInputFilterSensitiveLog ?? context.inputFilterSensitiveLog;
+          const outputFilterSensitiveLog = overrideOutputFilterSensitiveLog ?? context.outputFilterSensitiveLog;
+          const { $metadata, ...outputWithoutMetadata } = response.output;
+          logger2.info?.({
+            clientName,
+            commandName,
+            input: inputFilterSensitiveLog(args.input),
+            output: outputFilterSensitiveLog(outputWithoutMetadata),
+            metadata: $metadata
+          });
+        }
         return response;
       } catch (error3) {
         const { clientName, commandName, logger: logger2, dynamoDbDocumentClientOptions = {} } = context;
@@ -63594,10 +60235,10 @@ var init_loggerMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/configuration.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/configuration.js
 var recursionDetectionMiddlewareOptions;
 var init_configuration = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/configuration.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/configuration.js"() {
     recursionDetectionMiddlewareOptions = {
       step: "build",
       tags: ["RECURSION_DETECTION", "TRACE_CONTEXT_PROPAGATION"],
@@ -63735,7 +60376,7 @@ var init_invoke_store = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/recursionDetectionMiddleware.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/recursionDetectionMiddleware.js
 function sanitizeTraceHeaders(headers) {
   for (const header of Object.keys(headers)) {
     const lower = header.toLowerCase();
@@ -63747,7 +60388,7 @@ function sanitizeTraceHeaders(headers) {
 }
 var AWS_LAMBDA_FUNCTION_NAME, _X_AMZN_TRACE_ID, X_AMZN_TRACE_ID, TRACEPARENT, TRACESTATE, BAGGAGE, recursionDetectionMiddleware;
 var init_recursionDetectionMiddleware = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/recursionDetectionMiddleware.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/recursionDetectionMiddleware.js"() {
     init_invoke_store();
     init_protocols();
     AWS_LAMBDA_FUNCTION_NAME = "AWS_LAMBDA_FUNCTION_NAME";
@@ -63799,10 +60440,10 @@ var init_recursionDetectionMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/getRecursionDetectionPlugin.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/getRecursionDetectionPlugin.js
 var getRecursionDetectionPlugin;
 var init_getRecursionDetectionPlugin = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/getRecursionDetectionPlugin.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-recursion-detection/getRecursionDetectionPlugin.js"() {
     init_configuration();
     init_recursionDetectionMiddleware();
     getRecursionDetectionPlugin = (options) => ({
@@ -63813,10 +60454,10 @@ var init_getRecursionDetectionPlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/resolveAuthOptions.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/resolveAuthOptions.js
 var resolveAuthOptions;
 var init_resolveAuthOptions = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/resolveAuthOptions.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/resolveAuthOptions.js"() {
     resolveAuthOptions = (candidateAuthOptions, authSchemePreference) => {
       if (!authSchemePreference || authSchemePreference.length === 0) {
         return candidateAuthOptions;
@@ -63840,7 +60481,7 @@ var init_resolveAuthOptions = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/httpAuthSchemeMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/httpAuthSchemeMiddleware.js
 function convertHttpAuthSchemesToMap(httpAuthSchemes) {
   const map3 = /* @__PURE__ */ new Map();
   for (const scheme of httpAuthSchemes) {
@@ -63850,7 +60491,7 @@ function convertHttpAuthSchemesToMap(httpAuthSchemes) {
 }
 var httpAuthSchemeMiddleware;
 var init_httpAuthSchemeMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/httpAuthSchemeMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/httpAuthSchemeMiddleware.js"() {
     init_transport();
     init_resolveAuthOptions();
     httpAuthSchemeMiddleware = (config, mwOptions) => (next, context) => async (args) => {
@@ -63889,10 +60530,10 @@ var init_httpAuthSchemeMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemeEndpointRuleSetPlugin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemeEndpointRuleSetPlugin.js
 var httpAuthSchemeEndpointRuleSetMiddlewareOptions, getHttpAuthSchemeEndpointRuleSetPlugin;
 var init_getHttpAuthSchemeEndpointRuleSetPlugin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemeEndpointRuleSetPlugin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemeEndpointRuleSetPlugin.js"() {
     init_httpAuthSchemeMiddleware();
     httpAuthSchemeEndpointRuleSetMiddlewareOptions = {
       step: "serialize",
@@ -63913,10 +60554,10 @@ var init_getHttpAuthSchemeEndpointRuleSetPlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemePlugin.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemePlugin.js
 var httpAuthSchemeMiddlewareOptions, getHttpAuthSchemePlugin;
 var init_getHttpAuthSchemePlugin = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemePlugin.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/getHttpAuthSchemePlugin.js"() {
     init_httpAuthSchemeMiddleware();
     httpAuthSchemeMiddlewareOptions = {
       step: "serialize",
@@ -63937,19 +60578,19 @@ var init_getHttpAuthSchemePlugin = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/index.js
 var init_middleware_http_auth_scheme = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-auth-scheme/index.js"() {
     init_httpAuthSchemeMiddleware();
     init_getHttpAuthSchemeEndpointRuleSetPlugin();
     init_getHttpAuthSchemePlugin();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/httpSigningMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/httpSigningMiddleware.js
 var defaultErrorHandler, defaultSuccessHandler, httpSigningMiddleware;
 var init_httpSigningMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/httpSigningMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/httpSigningMiddleware.js"() {
     init_protocols();
     init_transport();
     defaultErrorHandler = (signingProperties) => (error3) => {
@@ -63977,10 +60618,10 @@ var init_httpSigningMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/getHttpSigningMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/getHttpSigningMiddleware.js
 var httpSigningMiddlewareOptions, getHttpSigningPlugin;
 var init_getHttpSigningMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/getHttpSigningMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/getHttpSigningMiddleware.js"() {
     init_httpSigningMiddleware();
     httpSigningMiddlewareOptions = {
       step: "finalizeRequest",
@@ -63999,18 +60640,18 @@ var init_getHttpSigningMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/index.js
 var init_middleware_http_signing = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/middleware-http-signing/index.js"() {
     init_httpSigningMiddleware();
     init_getHttpSigningMiddleware();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/normalizeProvider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/normalizeProvider.js
 var normalizeProvider2;
 var init_normalizeProvider2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/normalizeProvider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/normalizeProvider.js"() {
     normalizeProvider2 = (input) => {
       if (typeof input === "function") {
         return input;
@@ -64021,7 +60662,7 @@ var init_normalizeProvider2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/pagination/createPaginator.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/pagination/createPaginator.js
 function createPaginator(ClientCtor, CommandCtor, inputTokenName, outputTokenName, pageSizeTokenName) {
   return async function* paginateOperation(config, input, ...additionalArguments) {
     const _input = input;
@@ -64048,7 +60689,7 @@ function createPaginator(ClientCtor, CommandCtor, inputTokenName, outputTokenNam
 }
 var makePagedClientRequest, get;
 var init_createPaginator = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/pagination/createPaginator.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/pagination/createPaginator.js"() {
     makePagedClientRequest = async (CommandCtor, client, input, withCommand = (_) => _, ...args) => {
       let command5 = new CommandCtor(input);
       command5 = withCommand(command5) ?? command5;
@@ -64068,7 +60709,7 @@ var init_createPaginator = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/setFeature.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/setFeature.js
 function setFeature3(context, feature, value) {
   if (!context.__smithy_context) {
     context.__smithy_context = {
@@ -64080,14 +60721,14 @@ function setFeature3(context, feature, value) {
   context.__smithy_context.features[feature] = value;
 }
 var init_setFeature2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/setFeature.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/setFeature.js"() {
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/DefaultIdentityProviderConfig.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/DefaultIdentityProviderConfig.js
 var DefaultIdentityProviderConfig;
 var init_DefaultIdentityProviderConfig = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/DefaultIdentityProviderConfig.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/DefaultIdentityProviderConfig.js"() {
     init_transport();
     DefaultIdentityProviderConfig = class {
       authSchemes = /* @__PURE__ */ new Map();
@@ -64109,10 +60750,10 @@ var init_DefaultIdentityProviderConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpApiKeyAuth.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpApiKeyAuth.js
 var import_types24, HttpApiKeyAuthSigner;
 var init_httpApiKeyAuth = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpApiKeyAuth.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpApiKeyAuth.js"() {
     init_protocols();
     import_types24 = __toESM(require_dist_cjs());
     HttpApiKeyAuthSigner = class {
@@ -64143,10 +60784,10 @@ var init_httpApiKeyAuth = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpBearerAuth.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpBearerAuth.js
 var HttpBearerAuthSigner;
 var init_httpBearerAuth = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpBearerAuth.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/httpBearerAuth.js"() {
     init_protocols();
     HttpBearerAuthSigner = class {
       async sign(httpRequest, identity, signingProperties) {
@@ -64161,10 +60802,10 @@ var init_httpBearerAuth = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/noAuth.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/noAuth.js
 var NoAuthSigner;
 var init_noAuth = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/noAuth.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/noAuth.js"() {
     NoAuthSigner = class {
       async sign(httpRequest, identity, signingProperties) {
         return httpRequest;
@@ -64173,19 +60814,19 @@ var init_noAuth = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/index.js
 var init_httpAuthSchemes = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/httpAuthSchemes/index.js"() {
     init_httpApiKeyAuth();
     init_httpBearerAuth();
     init_noAuth();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/memoizeIdentityProvider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/memoizeIdentityProvider.js
 var createIsIdentityExpiredFunction, EXPIRATION_MS, isIdentityExpired, doesIdentityRequireRefresh, memoizeIdentityProvider;
 var init_memoizeIdentityProvider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/memoizeIdentityProvider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/memoizeIdentityProvider.js"() {
     createIsIdentityExpiredFunction = (expirationMs) => function isIdentityExpired2(identity) {
       return doesIdentityRequireRefresh(identity) && identity.expiration.getTime() - Date.now() < expirationMs;
     };
@@ -64243,16 +60884,16 @@ var init_memoizeIdentityProvider = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/index.js
 var init_util_identity_and_auth = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/legacy-root-exports/util-identity-and-auth/index.js"() {
     init_DefaultIdentityProviderConfig();
     init_httpAuthSchemes();
     init_memoizeIdentityProvider();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/index.js
 var dist_es_exports = {};
 __export(dist_es_exports, {
   DefaultIdentityProviderConfig: () => DefaultIdentityProviderConfig,
@@ -64279,7 +60920,7 @@ __export(dist_es_exports, {
   setFeature: () => setFeature3
 });
 var init_dist_es = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/index.js"() {
     init_transport();
     init_middleware_http_auth_scheme();
     init_middleware_http_signing();
@@ -64291,7 +60932,7 @@ var init_dist_es = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/configurations.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/configurations.js
 function isValidUserAgentAppId(appId) {
   if (appId === void 0) {
     return true;
@@ -64319,16 +60960,16 @@ function resolveUserAgentConfig(input) {
 }
 var DEFAULT_UA_APP_ID;
 var init_configurations = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/configurations.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/configurations.js"() {
     init_dist_es();
     DEFAULT_UA_APP_ID = void 0;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partitions.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partitions.js
 var partitionsInfo;
 var init_partitions = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partitions.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partitions.js"() {
     partitionsInfo = {
       "partitions": [
         {
@@ -64614,10 +61255,10 @@ var init_partitions = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partition.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partition.js
 var selectedPartitionsInfo, selectedUserAgentPrefix, partition, setPartitionInfo, useDefaultPartitionInfo, getUserAgentPrefix;
 var init_partition = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partition.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/partition.js"() {
     init_partitions();
     selectedPartitionsInfo = partitionsInfo;
     selectedUserAgentPrefix = "";
@@ -64661,19 +61302,19 @@ var init_partition = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/isStreamingPayload/isStreamingPayload.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/isStreamingPayload/isStreamingPayload.js
 var import_node_stream10, isStreamingPayload;
 var init_isStreamingPayload = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/isStreamingPayload/isStreamingPayload.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/isStreamingPayload/isStreamingPayload.js"() {
     import_node_stream10 = require("node:stream");
     isStreamingPayload = (request) => request?.body instanceof import_node_stream10.Readable || typeof ReadableStream !== "undefined" && request?.body instanceof ReadableStream;
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/constants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/constants.js
 var CLOCK_SKEW_ERROR_CODES, THROTTLING_ERROR_CODES, TRANSIENT_ERROR_CODES, TRANSIENT_ERROR_STATUS_CODES, NODEJS_TIMEOUT_ERROR_CODES, NODEJS_NETWORK_ERROR_CODES;
 var init_constants4 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/constants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/constants.js"() {
     CLOCK_SKEW_ERROR_CODES = [
       "AccessDeniedException",
       "AuthFailure",
@@ -64706,13 +61347,13 @@ var init_constants4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/service-error-classification.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/service-error-classification.js
 function isNodeJsHttp2TransientError(error3) {
   return error3.code === "ERR_HTTP2_STREAM_ERROR" && error3.message.includes("NGHTTP2_REFUSED_STREAM");
 }
 var isRetryableByTrait, isClockSkewError, isClockSkewCorrectedError, isBrowserNetworkError, isThrottlingError, isTransientError, isServerError;
 var init_service_error_classification = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/service-error-classification.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/service-error-classification/service-error-classification.js"() {
     init_constants4();
     isRetryableByTrait = (error3) => error3?.$retryable !== void 0;
     isClockSkewError = (error3) => CLOCK_SKEW_ERROR_CODES.includes(error3.name);
@@ -64746,10 +61387,10 @@ var init_service_error_classification = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/race.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/race.js
 var race, createAbortError, isAbortError;
 var init_race = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/race.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/race.js"() {
     race = (promise, signal) => {
       if (!signal) {
         return promise;
@@ -64757,7 +61398,7 @@ var init_race = __esm({
       let cleanup = () => {
       };
       const aborted = new Promise((_, reject) => {
-        const handler = () => reject(createAbortError());
+        const handler = () => reject(createAbortError(signal));
         if (signal.aborted) {
           handler();
         } else if (typeof signal.addEventListener === "function") {
@@ -64769,15 +61410,21 @@ var init_race = __esm({
       });
       return Promise.race([promise, aborted]).finally(cleanup);
     };
-    createAbortError = () => Object.assign(new Error("Request aborted"), { name: "AbortError" });
+    createAbortError = (signal) => {
+      const reason = signal.reason;
+      if (reason instanceof Error) {
+        return Object.assign(new Error("Request aborted"), { name: "AbortError", cause: reason });
+      }
+      return Object.assign(new Error(reason ? String(reason) : "Request aborted"), { name: "AbortError" });
+    };
     isAbortError = (error3) => typeof error3 === "object" && error3 !== null && "name" in error3 && error3.name === "AbortError";
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/constants.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/constants.js
 var DEFAULT_RETRY_DELAY_BASE, MAXIMUM_RETRY_DELAY, THROTTLING_RETRY_DELAY_BASE, INITIAL_RETRY_TOKENS, RETRY_COST, TIMEOUT_RETRY_COST, NO_RETRY_INCREMENT, INVOCATION_ID_HEADER, REQUEST_HEADER;
 var init_constants5 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/constants.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/constants.js"() {
     DEFAULT_RETRY_DELAY_BASE = 100;
     MAXIMUM_RETRY_DELAY = 20 * 1e3;
     THROTTLING_RETRY_DELAY_BASE = 500;
@@ -64790,7 +61437,7 @@ var init_constants5 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/parseRetryAfterHeader.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/parseRetryAfterHeader.js
 function parseRetryAfterHeader(response, logger2) {
   if (!HttpResponse.isInstance(response)) {
     return;
@@ -64837,17 +61484,17 @@ function getRetryAfterHint(response, logger2) {
   return parseRetryAfterHeader(response, logger2);
 }
 var init_parseRetryAfterHeader = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/parseRetryAfterHeader.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/parseRetryAfterHeader.js"() {
     init_transport();
     init_protocols();
     init_serde();
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/util.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/util.js
 var asSdkError;
 var init_util = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/util.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/util.js"() {
     asSdkError = (error3) => {
       if (error3 instanceof Error) {
         return error3;
@@ -64863,7 +61510,7 @@ var init_util = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retryMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retryMiddleware.js
 function bindRetryMiddleware(isStreamingPayload2) {
   return (options) => (next, context) => async (args) => {
     let retryStrategy = await options.retryStrategy();
@@ -64899,9 +61546,12 @@ function bindRetryMiddleware(isStreamingPayload2) {
             throw lastError;
           }
           try {
+            if (abortSignal?.aborted) {
+              throw lastError;
+            }
             retryToken = await race(retryStrategy.refreshRetryTokenForRetry(retryToken, retryErrorInfo), abortSignal);
           } catch (refreshError) {
-            if (abortSignal?.aborted && isAbortError(refreshError)) {
+            if (refreshError !== lastError && abortSignal?.aborted && isAbortError(refreshError)) {
               throw refreshError;
             }
             if (!lastError.$metadata) {
@@ -64938,7 +61588,7 @@ function bindGetRetryPlugin(isStreamingPayload2) {
 }
 var import_types25, isRetryStrategyV2, getRetryErrorInfo, getRetryErrorType, retryMiddlewareOptions;
 var init_retryMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retryMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retryMiddleware.js"() {
     init_client2();
     init_protocols();
     init_serde();
@@ -64982,10 +61632,10 @@ var init_retryMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRateLimiter.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRateLimiter.js
 var DefaultRateLimiter;
 var init_DefaultRateLimiter = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRateLimiter.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRateLimiter.js"() {
     init_service_error_classification();
     DefaultRateLimiter = class _DefaultRateLimiter {
       static setTimeoutFn = (fn, delay) => setTimeout(fn, delay);
@@ -65099,10 +61749,10 @@ var init_DefaultRateLimiter = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/retries-2026-config.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/retries-2026-config.js
 var Retry;
 var init_retries_2026_config = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/retries-2026-config.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/retries-2026-config.js"() {
     Retry = class {
       static v2026 = true;
       static delay() {
@@ -65124,10 +61774,10 @@ var init_retries_2026_config = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryBackoffStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryBackoffStrategy.js
 var DefaultRetryBackoffStrategy;
 var init_DefaultRetryBackoffStrategy = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryBackoffStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryBackoffStrategy.js"() {
     init_constants5();
     init_retries_2026_config();
     DefaultRetryBackoffStrategy = class {
@@ -65145,10 +61795,10 @@ var init_DefaultRetryBackoffStrategy = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryToken.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryToken.js
 var DefaultRetryToken;
 var init_DefaultRetryToken = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryToken.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/DefaultRetryToken.js"() {
     init_constants5();
     DefaultRetryToken = class {
       delay;
@@ -65180,10 +61830,10 @@ var init_DefaultRetryToken = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/config.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/config.js
 var RETRY_MODES, DEFAULT_MAX_ATTEMPTS, DEFAULT_RETRY_MODE;
 var init_config3 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/config.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/config.js"() {
     (function(RETRY_MODES2) {
       RETRY_MODES2["STANDARD"] = "standard";
       RETRY_MODES2["ADAPTIVE"] = "adaptive";
@@ -65193,10 +61843,10 @@ var init_config3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/StandardRetryStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/StandardRetryStrategy.js
 var refusal, StandardRetryStrategy;
 var init_StandardRetryStrategy = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/StandardRetryStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/StandardRetryStrategy.js"() {
     init_DefaultRetryBackoffStrategy();
     init_DefaultRetryToken();
     init_config3();
@@ -65293,10 +61943,10 @@ var init_StandardRetryStrategy = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/AdaptiveRetryStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/AdaptiveRetryStrategy.js
 var AdaptiveRetryStrategy;
 var init_AdaptiveRetryStrategy = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/AdaptiveRetryStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/AdaptiveRetryStrategy.js"() {
     init_DefaultRateLimiter();
     init_StandardRetryStrategy();
     init_config3();
@@ -65334,10 +61984,10 @@ var init_AdaptiveRetryStrategy = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/ConfiguredRetryStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/ConfiguredRetryStrategy.js
 var ConfiguredRetryStrategy;
 var init_ConfiguredRetryStrategy = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/ConfiguredRetryStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/util-retry/ConfiguredRetryStrategy.js"() {
     init_StandardRetryStrategy();
     init_retries_2026_config();
     ConfiguredRetryStrategy = class extends StandardRetryStrategy {
@@ -65358,10 +62008,10 @@ var init_ConfiguredRetryStrategy = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/defaultRetryQuota.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/defaultRetryQuota.js
 var getDefaultRetryQuota;
 var init_defaultRetryQuota = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/defaultRetryQuota.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/defaultRetryQuota.js"() {
     init_constants5();
     getDefaultRetryQuota = (initialRetryTokens, options) => {
       const MAX_CAPACITY = initialRetryTokens;
@@ -65392,19 +62042,19 @@ var init_defaultRetryQuota = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/delayDecider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/delayDecider.js
 var defaultDelayDecider;
 var init_delayDecider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/delayDecider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/delayDecider.js"() {
     init_constants5();
     defaultDelayDecider = (delayBase, attempts) => Math.floor(Math.min(MAXIMUM_RETRY_DELAY, Math.random() * 2 ** attempts * delayBase));
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/retryDecider.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/retryDecider.js
 var defaultRetryDecider;
 var init_retryDecider = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/retryDecider.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/retryDecider.js"() {
     init_service_error_classification();
     defaultRetryDecider = (error3) => {
       if (!error3) {
@@ -65415,10 +62065,10 @@ var init_retryDecider = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/StandardRetryStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/StandardRetryStrategy.js
 var StandardRetryStrategy2, getDelayFromRetryAfterHeader;
 var init_StandardRetryStrategy2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/StandardRetryStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/StandardRetryStrategy.js"() {
     init_protocols();
     init_serde();
     init_service_error_classification();
@@ -65518,10 +62168,10 @@ var init_StandardRetryStrategy2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/AdaptiveRetryStrategy.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/AdaptiveRetryStrategy.js
 var AdaptiveRetryStrategy2;
 var init_AdaptiveRetryStrategy2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/AdaptiveRetryStrategy.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/retry-pre-sra-deprecated/AdaptiveRetryStrategy.js"() {
     init_DefaultRateLimiter();
     init_config3();
     init_StandardRetryStrategy2();
@@ -65547,10 +62197,10 @@ var init_AdaptiveRetryStrategy2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/configurations.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/configurations.js
 var ENV_MAX_ATTEMPTS, CONFIG_MAX_ATTEMPTS, NODE_MAX_ATTEMPT_CONFIG_OPTIONS, resolveRetryConfig, ENV_RETRY_MODE, CONFIG_RETRY_MODE, NODE_RETRY_MODE_CONFIG_OPTIONS;
 var init_configurations2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/configurations.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/configurations.js"() {
     init_client2();
     init_AdaptiveRetryStrategy();
     init_StandardRetryStrategy();
@@ -65617,10 +62267,10 @@ var init_configurations2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/omitRetryHeadersMiddleware.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/omitRetryHeadersMiddleware.js
 var omitRetryHeadersMiddleware, omitRetryHeadersMiddlewareOptions, getOmitRetryHeadersPlugin;
 var init_omitRetryHeadersMiddleware = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/omitRetryHeadersMiddleware.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/middleware-retry/omitRetryHeadersMiddleware.js"() {
     init_protocols();
     init_constants5();
     omitRetryHeadersMiddleware = () => (next) => async (args) => {
@@ -65646,7 +62296,7 @@ var init_omitRetryHeadersMiddleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/index.js
 var retry_exports = {};
 __export(retry_exports, {
   AdaptiveRetryStrategy: () => AdaptiveRetryStrategy,
@@ -65695,7 +62345,7 @@ __export(retry_exports, {
 });
 var retryMiddleware, getRetryPlugin;
 var init_retry2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/retry/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/retry/index.js"() {
     init_isStreamingPayload();
     init_retryMiddleware();
     init_service_error_classification();
@@ -65719,7 +62369,7 @@ var init_retry2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/check-features.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/check-features.js
 async function checkFeatures(context, config, args) {
   const request = args.request;
   if (request?.headers?.["smithy-protocol"] === "rpc-v2-cbor") {
@@ -65768,17 +62418,17 @@ async function checkFeatures(context, config, args) {
 }
 var ACCOUNT_ID_ENDPOINT_REGEX;
 var init_check_features = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/check-features.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/check-features.js"() {
     init_retry2();
     init_setFeature();
     ACCOUNT_ID_ENDPOINT_REGEX = /\d{12}\.ddb/;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/constants.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/constants.js
 var USER_AGENT, X_AMZ_USER_AGENT, SPACE, UA_NAME_SEPARATOR, UA_NAME_ESCAPE_REGEX, UA_VALUE_ESCAPE_REGEX, UA_ESCAPE_CHAR;
 var init_constants6 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/constants.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/constants.js"() {
     USER_AGENT = "user-agent";
     X_AMZ_USER_AGENT = "x-amz-user-agent";
     SPACE = " ";
@@ -65789,7 +62439,7 @@ var init_constants6 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/encode-features.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/encode-features.js
 function encodeFeatures(features) {
   let buffer = "";
   for (const key in features) {
@@ -65808,15 +62458,15 @@ function encodeFeatures(features) {
 }
 var BYTE_LIMIT;
 var init_encode_features = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/encode-features.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/encode-features.js"() {
     BYTE_LIMIT = 1024;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/user-agent-middleware.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/user-agent-middleware.js
 var userAgentMiddleware, escapeUserAgent, getUserAgentMiddlewareOptions, getUserAgentPlugin;
 var init_user_agent_middleware = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/user-agent-middleware.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/middleware-user-agent/user-agent-middleware.js"() {
     init_protocols();
     init_partition();
     init_check_features();
@@ -65892,10 +62542,10 @@ var init_user_agent_middleware = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/getRuntimeUserAgentPair.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/getRuntimeUserAgentPair.js
 var import_node_process, getRuntimeUserAgentPair;
 var init_getRuntimeUserAgentPair = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/getRuntimeUserAgentPair.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/getRuntimeUserAgentPair.js"() {
     import_node_process = require("node:process");
     getRuntimeUserAgentPair = () => {
       const runtimesToCheck = ["deno", "bun", "llrt"];
@@ -65909,20 +62559,20 @@ var init_getRuntimeUserAgentPair = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/crt-availability.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/crt-availability.js
 var crtAvailability;
 var init_crt_availability = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/crt-availability.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/crt-availability.js"() {
     crtAvailability = {
       isCrtAvailable: false
     };
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/is-crt-available.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/is-crt-available.js
 var isCrtAvailable;
 var init_is_crt_available = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/is-crt-available.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/is-crt-available.js"() {
     init_crt_availability();
     isCrtAvailable = () => {
       if (crtAvailability.isCrtAvailable) {
@@ -65933,10 +62583,10 @@ var init_is_crt_available = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/defaultUserAgent.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/defaultUserAgent.js
 var import_node_os2, import_node_process2, createDefaultUserAgentProvider, defaultUserAgent;
 var init_defaultUserAgent = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/defaultUserAgent.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/defaultUserAgent.js"() {
     import_node_os2 = require("node:os");
     import_node_process2 = require("node:process");
     init_getRuntimeUserAgentPair();
@@ -65971,10 +62621,10 @@ var init_defaultUserAgent = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/nodeAppIdConfigOptions.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/nodeAppIdConfigOptions.js
 var UA_APP_ID_ENV_NAME, UA_APP_ID_INI_NAME, UA_APP_ID_INI_NAME_DEPRECATED, NODE_APP_ID_CONFIG_OPTIONS;
 var init_nodeAppIdConfigOptions = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/nodeAppIdConfigOptions.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-node/nodeAppIdConfigOptions.js"() {
     init_configurations();
     UA_APP_ID_ENV_NAME = "AWS_SDK_UA_APP_ID";
     UA_APP_ID_INI_NAME = "sdk_ua_app_id";
@@ -65987,7 +62637,7 @@ var init_nodeAppIdConfigOptions = __esm({
   }
 });
 
-// node_modules/.pnpm/bowser@2.15.0/node_modules/bowser/bowser.mjs
+// node_modules/.pnpm/bowser@2.15.1/node_modules/bowser/bowser.mjs
 var bowser_exports = {};
 __export(bowser_exports, {
   BROWSER_MAP: () => BROWSER_MAP,
@@ -66025,13 +62675,14 @@ function _toPrimitive(t, r5) {
 }
 var BROWSER_ALIASES_MAP, BROWSER_MAP, PLATFORMS_MAP, OS_MAP, ENGINE_MAP, Utils, commonVersionIdentifier, browsersList, parser_os_default, parser_platforms_default, parser_engines_default, Parser, Bowser, parse, getParser;
 var init_bowser = __esm({
-  "node_modules/.pnpm/bowser@2.15.0/node_modules/bowser/bowser.mjs"() {
+  "node_modules/.pnpm/bowser@2.15.1/node_modules/bowser/bowser.mjs"() {
     BROWSER_ALIASES_MAP = {
       AmazonBot: "amazonbot",
       "Amazon Silk": "amazon_silk",
       "Android Browser": "android",
       BaiduSpider: "baiduspider",
       Bada: "bada",
+      "Bertina Browser": "bertina",
       BingCrawler: "bingcrawler",
       Brave: "brave",
       BlackBerry: "blackberry",
@@ -66046,6 +62697,7 @@ var init_bowser = __esm({
       Epiphany: "epiphany",
       FacebookExternalHit: "facebookexternalhit",
       Firefox: "firefox",
+      Freebox: "freebox",
       Focus: "focus",
       Generic: "generic",
       "Google Search": "google_search",
@@ -66105,6 +62757,7 @@ var init_bowser = __esm({
       android: "Android Browser",
       baiduspider: "BaiduSpider",
       bada: "Bada",
+      bertina: "Bertina Browser",
       bingcrawler: "BingCrawler",
       blackberry: "BlackBerry",
       brave: "Brave",
@@ -66120,6 +62773,7 @@ var init_bowser = __esm({
       epiphany: "Epiphany",
       facebookexternalhit: "FacebookExternalHit",
       firefox: "Firefox",
+      freebox: "Freebox",
       focus: "Focus",
       generic: "Generic",
       google_search: "Google Search",
@@ -66639,7 +63293,7 @@ var init_bowser = __esm({
         var browser = {
           name: "Opera"
         };
-        var version = Utils.getFirstMatch(/(?:opr|opios)[\s/](\S+)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua);
+        var version = Utils.getFirstMatch(/(?:opr|opios)[\s/](\d+(?:\.\d+)*)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua);
         if (version) browser.version = version;
         return browser;
       }
@@ -66744,8 +63398,18 @@ var init_bowser = __esm({
         return browser;
       }
     }, {
-      test: [/yabrowser/i],
+      test: [/\sbertina\//i],
       describe: function describe38(ua) {
+        var browser = {
+          name: "Bertina Browser"
+        };
+        var version = Utils.getFirstMatch(/(?:bertina)\/(\d+(\.?_?\d+)+)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua);
+        if (version) browser.version = version;
+        return browser;
+      }
+    }, {
+      test: [/yabrowser/i],
+      describe: function describe39(ua) {
         var browser = {
           name: "Yandex Browser"
         };
@@ -66754,18 +63418,18 @@ var init_bowser = __esm({
         return browser;
       }
     }, {
-      test: [/ucbrowser/i],
-      describe: function describe39(ua) {
+      test: [/ucbrowser|ucmobile\//i, /\bucpc\//i, /\bubrowser\//i],
+      describe: function describe40(ua) {
         var browser = {
           name: "UC Browser"
         };
-        var version = Utils.getFirstMatch(commonVersionIdentifier, ua) || Utils.getFirstMatch(/(?:ucbrowser)[\s/](\d+(\.?_?\d+)+)/i, ua);
+        var version = Utils.getFirstMatch(/(?:ucbrowser[\s/]?|ucmobile\/|\bucpc\/|\bubrowser\/)(\d+(\.?_?\d+)+)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua);
         if (version) browser.version = version;
         return browser;
       }
     }, {
       test: [/Maxthon|mxios/i],
-      describe: function describe40(ua) {
+      describe: function describe41(ua) {
         var browser = {
           name: "Maxthon"
         };
@@ -66775,7 +63439,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/epiphany/i],
-      describe: function describe41(ua) {
+      describe: function describe42(ua) {
         var browser = {
           name: "Epiphany"
         };
@@ -66785,7 +63449,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/puffin/i],
-      describe: function describe42(ua) {
+      describe: function describe43(ua) {
         var browser = {
           name: "Puffin"
         };
@@ -66795,7 +63459,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/sleipnir/i],
-      describe: function describe43(ua) {
+      describe: function describe44(ua) {
         var browser = {
           name: "Sleipnir"
         };
@@ -66805,7 +63469,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/k-meleon/i],
-      describe: function describe44(ua) {
+      describe: function describe45(ua) {
         var browser = {
           name: "K-Meleon"
         };
@@ -66815,7 +63479,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/micromessenger/i],
-      describe: function describe45(ua) {
+      describe: function describe46(ua) {
         var browser = {
           name: "WeChat"
         };
@@ -66825,7 +63489,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/qqbrowser/i],
-      describe: function describe46(ua) {
+      describe: function describe47(ua) {
         var browser = {
           name: /qqbrowserlite/i.test(ua) ? "QQ Browser Lite" : "QQ Browser"
         };
@@ -66835,7 +63499,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/msie|trident/i],
-      describe: function describe47(ua) {
+      describe: function describe48(ua) {
         var browser = {
           name: "Internet Explorer"
         };
@@ -66845,7 +63509,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/\sedg\//i],
-      describe: function describe48(ua) {
+      describe: function describe49(ua) {
         var browser = {
           name: "Microsoft Edge"
         };
@@ -66855,7 +63519,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/edg([ea]|ios)\//i],
-      describe: function describe49(ua) {
+      describe: function describe50(ua) {
         var browser = {
           name: "Microsoft Edge"
         };
@@ -66868,7 +63532,7 @@ var init_bowser = __esm({
         if (parser.hasBrand("Vivaldi")) return true;
         return parser.test(/vivaldi/i);
       },
-      describe: function describe50(ua, parser) {
+      describe: function describe51(ua, parser) {
         var browser = {
           name: "Vivaldi"
         };
@@ -66885,7 +63549,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/seamonkey/i],
-      describe: function describe51(ua) {
+      describe: function describe52(ua) {
         var browser = {
           name: "SeaMonkey"
         };
@@ -66895,7 +63559,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/sailfish/i],
-      describe: function describe52(ua) {
+      describe: function describe53(ua) {
         var browser = {
           name: "Sailfish"
         };
@@ -66905,7 +63569,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/silk/i],
-      describe: function describe53(ua) {
+      describe: function describe54(ua) {
         var browser = {
           name: "Amazon Silk"
         };
@@ -66915,7 +63579,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/phantom/i],
-      describe: function describe54(ua) {
+      describe: function describe55(ua) {
         var browser = {
           name: "PhantomJS"
         };
@@ -66925,7 +63589,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/slimerjs/i],
-      describe: function describe55(ua) {
+      describe: function describe56(ua) {
         var browser = {
           name: "SlimerJS"
         };
@@ -66935,7 +63599,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/blackberry|\bbb\d+/i, /rim\stablet/i],
-      describe: function describe56(ua) {
+      describe: function describe57(ua) {
         var browser = {
           name: "BlackBerry"
         };
@@ -66945,7 +63609,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/(web|hpw)[o0]s/i],
-      describe: function describe57(ua) {
+      describe: function describe58(ua) {
         var browser = {
           name: "WebOS Browser"
         };
@@ -66955,7 +63619,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/bada/i],
-      describe: function describe58(ua) {
+      describe: function describe59(ua) {
         var browser = {
           name: "Bada"
         };
@@ -66965,7 +63629,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/tizen/i],
-      describe: function describe59(ua) {
+      describe: function describe60(ua) {
         var browser = {
           name: "Tizen"
         };
@@ -66975,7 +63639,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/qupzilla/i],
-      describe: function describe60(ua) {
+      describe: function describe61(ua) {
         var browser = {
           name: "QupZilla"
         };
@@ -66985,7 +63649,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/librewolf/i],
-      describe: function describe61(ua) {
+      describe: function describe62(ua) {
         var browser = {
           name: "LibreWolf"
         };
@@ -66995,7 +63659,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/firefox|iceweasel|fxios/i],
-      describe: function describe62(ua) {
+      describe: function describe63(ua) {
         var browser = {
           name: "Firefox"
         };
@@ -67005,7 +63669,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/electron/i],
-      describe: function describe63(ua) {
+      describe: function describe64(ua) {
         var browser = {
           name: "Electron"
         };
@@ -67015,7 +63679,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/sogoumobilebrowser/i, /metasr/i, /se 2\.[x]/i],
-      describe: function describe64(ua) {
+      describe: function describe65(ua) {
         var browser = {
           name: "Sogou Browser"
         };
@@ -67028,7 +63692,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/MiuiBrowser/i],
-      describe: function describe65(ua) {
+      describe: function describe66(ua) {
         var browser = {
           name: "Miui"
         };
@@ -67041,7 +63705,7 @@ var init_bowser = __esm({
         if (parser.hasBrand("DuckDuckGo")) return true;
         return parser.test(/\sDdg\/[\d.]+$/i);
       },
-      describe: function describe66(ua, parser) {
+      describe: function describe67(ua, parser) {
         var browser = {
           name: "DuckDuckGo"
         };
@@ -67060,7 +63724,7 @@ var init_bowser = __esm({
       test: function test3(parser) {
         return parser.hasBrand("Brave");
       },
-      describe: function describe67(ua, parser) {
+      describe: function describe68(ua, parser) {
         var browser = {
           name: "Brave"
         };
@@ -67075,17 +63739,17 @@ var init_bowser = __esm({
       }
     }, {
       test: [/chromium/i],
-      describe: function describe68(ua) {
+      describe: function describe69(ua) {
         var browser = {
           name: "Chromium"
         };
-        var version = Utils.getFirstMatch(/(?:chromium)[\s/](\d+(\.?_?\d+)+)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua);
+        var version = Utils.getFirstMatch(/(?:chromium)[\s/](\d+(\.?_?\d+)+)/i, ua) || Utils.getFirstMatch(commonVersionIdentifier, ua) || Utils.getFirstMatch(/(?:chrome)\/(\d+(\.?_?\d+)+)/i, ua);
         if (version) browser.version = version;
         return browser;
       }
     }, {
       test: [/ladybird/i],
-      describe: function describe69(ua) {
+      describe: function describe70(ua) {
         var browser = {
           name: "Ladybird"
         };
@@ -67095,7 +63759,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/chrome|crios|crmo/i],
-      describe: function describe70(ua) {
+      describe: function describe71(ua) {
         var browser = {
           name: "Chrome"
         };
@@ -67104,8 +63768,8 @@ var init_bowser = __esm({
         return browser;
       }
     }, {
-      test: [/GSA/i],
-      describe: function describe71(ua) {
+      test: [/\bGSA\//i],
+      describe: function describe72(ua) {
         var browser = {
           name: "Google Search"
         };
@@ -67119,7 +63783,7 @@ var init_bowser = __esm({
         var butAndroid = parser.test(/android/i);
         return notLikeAndroid && butAndroid;
       },
-      describe: function describe72(ua) {
+      describe: function describe73(ua) {
         var browser = {
           name: "Android Browser"
         };
@@ -67129,7 +63793,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/playstation 4/i],
-      describe: function describe73(ua) {
+      describe: function describe74(ua) {
         var browser = {
           name: "PlayStation 4"
         };
@@ -67138,8 +63802,18 @@ var init_bowser = __esm({
         return browser;
       }
     }, {
+      test: [/freebox/i],
+      describe: function describe75(ua) {
+        var browser = {
+          name: "Freebox"
+        };
+        var version = Utils.getFirstMatch(/navigateur web\/(\d+(\.\d+)+)/i, ua);
+        if (version) browser.version = version;
+        return browser;
+      }
+    }, {
       test: [/safari|applewebkit/i],
-      describe: function describe74(ua) {
+      describe: function describe76(ua) {
         var browser = {
           name: "Safari"
         };
@@ -67149,7 +63823,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/.*/i],
-      describe: function describe75(ua) {
+      describe: function describe77(ua) {
         var regexp = ua.search("\\(") !== -1 ? /^(.*)\/([^/]*)[ \t]\((.*)/ : /^(.*)\/([^/]*) /;
         return {
           name: Utils.getFirstMatch(regexp, ua),
@@ -67159,7 +63833,7 @@ var init_bowser = __esm({
     }];
     parser_os_default = [{
       test: [/Roku\/DVP/],
-      describe: function describe76(ua) {
+      describe: function describe78(ua) {
         var version = Utils.getFirstMatch(/Roku\/DVP-(\d+\.\d+)/i, ua);
         return {
           name: OS_MAP.Roku,
@@ -67168,7 +63842,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/windows phone/i],
-      describe: function describe77(ua) {
+      describe: function describe79(ua) {
         var version = Utils.getFirstMatch(/windows phone (?:os)?\s?(\d+(\.\d+)*)/i, ua);
         return {
           name: OS_MAP.WindowsPhone,
@@ -67177,7 +63851,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/windows /i],
-      describe: function describe78(ua) {
+      describe: function describe80(ua) {
         var version = Utils.getFirstMatch(/Windows ((NT|XP)( \d\d?.\d)?)/i, ua);
         var versionName = Utils.getWindowsVersionName(version);
         return {
@@ -67190,7 +63864,7 @@ var init_bowser = __esm({
       test: function test5(parser) {
         return Utils.isFirefoxOnIpad(parser.getUA());
       },
-      describe: function describe79(ua) {
+      describe: function describe81(ua) {
         var result = {
           name: OS_MAP.iOS
         };
@@ -67200,7 +63874,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/macintosh/i],
-      describe: function describe80(ua) {
+      describe: function describe82(ua) {
         var version = Utils.getFirstMatch(/mac os x (\d+(\.?_?\d+)+)/i, ua).replace(/[_\s]/g, ".");
         var versionName = Utils.getMacOSVersionName(version);
         var os5 = {
@@ -67212,8 +63886,10 @@ var init_bowser = __esm({
       }
     }, {
       test: [/(ipod|iphone|ipad)/i],
-      describe: function describe81(ua) {
+      describe: function describe83(ua) {
         var version = Utils.getFirstMatch(/os (\d+([_\s]\d+)*) like mac os x/i, ua).replace(/[_\s]/g, ".");
+        var safariVersion = Utils.getFirstMatch(/version\/(\d+(\.\d+)*) mobile\/\w+ safari\//i, ua);
+        if (/^18(\.|$)/.test(version) && parseInt(safariVersion, 10) >= 26) version = safariVersion;
         return {
           name: OS_MAP.iOS,
           version
@@ -67221,7 +63897,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/OpenHarmony/i],
-      describe: function describe82(ua) {
+      describe: function describe84(ua) {
         var version = Utils.getFirstMatch(/OpenHarmony\s+(\d+(\.\d+)*)/i, ua);
         return {
           name: OS_MAP.HarmonyOS,
@@ -67234,7 +63910,7 @@ var init_bowser = __esm({
         var butAndroid = parser.test(/android/i);
         return notLikeAndroid && butAndroid;
       },
-      describe: function describe83(ua) {
+      describe: function describe85(ua) {
         var version = Utils.getFirstMatch(/android[\s/-](\d+(\.\d+)*)/i, ua);
         var versionName = Utils.getAndroidVersionName(version);
         var os5 = {
@@ -67246,7 +63922,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/(web|hpw)[o0]s/i],
-      describe: function describe84(ua) {
+      describe: function describe86(ua) {
         var version = Utils.getFirstMatch(/(?:web|hpw)[o0]s\/(\d+(\.\d+)*)/i, ua);
         var os5 = {
           name: OS_MAP.WebOS
@@ -67256,7 +63932,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/blackberry|\bbb\d+/i, /rim\stablet/i],
-      describe: function describe85(ua) {
+      describe: function describe87(ua) {
         var version = Utils.getFirstMatch(/rim\stablet\sos\s(\d+(\.\d+)*)/i, ua) || Utils.getFirstMatch(/blackberry\d+\/(\d+([_\s]\d+)*)/i, ua) || Utils.getFirstMatch(/\bbb(\d+)/i, ua);
         return {
           name: OS_MAP.BlackBerry,
@@ -67265,7 +63941,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/bada/i],
-      describe: function describe86(ua) {
+      describe: function describe88(ua) {
         var version = Utils.getFirstMatch(/bada\/(\d+(\.\d+)*)/i, ua);
         return {
           name: OS_MAP.Bada,
@@ -67274,7 +63950,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/tizen/i],
-      describe: function describe87(ua) {
+      describe: function describe89(ua) {
         var version = Utils.getFirstMatch(/tizen[/\s](\d+(\.\d+)*)/i, ua);
         return {
           name: OS_MAP.Tizen,
@@ -67283,21 +63959,21 @@ var init_bowser = __esm({
       }
     }, {
       test: [/linux/i],
-      describe: function describe88() {
+      describe: function describe90() {
         return {
           name: OS_MAP.Linux
         };
       }
     }, {
       test: [/CrOS/],
-      describe: function describe89() {
+      describe: function describe91() {
         return {
           name: OS_MAP.ChromeOS
         };
       }
     }, {
       test: [/PlayStation 4/],
-      describe: function describe90(ua) {
+      describe: function describe92(ua) {
         var version = Utils.getFirstMatch(/PlayStation 4[/\s](\d+(\.\d+)*)/i, ua);
         return {
           name: OS_MAP.PlayStation4,
@@ -67307,7 +63983,7 @@ var init_bowser = __esm({
     }];
     parser_platforms_default = [{
       test: [/googlebot/i],
-      describe: function describe91() {
+      describe: function describe93() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Google"
@@ -67315,7 +63991,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/linespider/i],
-      describe: function describe92() {
+      describe: function describe94() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Line"
@@ -67323,7 +63999,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/amazonbot/i],
-      describe: function describe93() {
+      describe: function describe95() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Amazon"
@@ -67331,22 +64007,6 @@ var init_bowser = __esm({
       }
     }, {
       test: [/gptbot/i],
-      describe: function describe94() {
-        return {
-          type: PLATFORMS_MAP.bot,
-          vendor: "OpenAI"
-        };
-      }
-    }, {
-      test: [/chatgpt-user/i],
-      describe: function describe95() {
-        return {
-          type: PLATFORMS_MAP.bot,
-          vendor: "OpenAI"
-        };
-      }
-    }, {
-      test: [/oai-searchbot/i],
       describe: function describe96() {
         return {
           type: PLATFORMS_MAP.bot,
@@ -67354,8 +64014,24 @@ var init_bowser = __esm({
         };
       }
     }, {
-      test: [/baiduspider/i],
+      test: [/chatgpt-user/i],
       describe: function describe97() {
+        return {
+          type: PLATFORMS_MAP.bot,
+          vendor: "OpenAI"
+        };
+      }
+    }, {
+      test: [/oai-searchbot/i],
+      describe: function describe98() {
+        return {
+          type: PLATFORMS_MAP.bot,
+          vendor: "OpenAI"
+        };
+      }
+    }, {
+      test: [/baiduspider/i],
+      describe: function describe99() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Baidu"
@@ -67363,7 +64039,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/bingbot/i],
-      describe: function describe98() {
+      describe: function describe100() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Bing"
@@ -67371,7 +64047,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/duckduckbot/i],
-      describe: function describe99() {
+      describe: function describe101() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "DuckDuckGo"
@@ -67379,7 +64055,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/claudebot/i, /claude-web/i, /claude-user/i, /claude-searchbot/i],
-      describe: function describe100() {
+      describe: function describe102() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Anthropic"
@@ -67387,7 +64063,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/omgilibot/i, /webzio-extended/i],
-      describe: function describe101() {
+      describe: function describe103() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Webz.io"
@@ -67395,7 +64071,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/diffbot/i],
-      describe: function describe102() {
+      describe: function describe104() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Diffbot"
@@ -67403,7 +64079,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/perplexitybot/i],
-      describe: function describe103() {
+      describe: function describe105() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Perplexity AI"
@@ -67411,7 +64087,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/perplexity-user/i],
-      describe: function describe104() {
+      describe: function describe106() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Perplexity AI"
@@ -67419,7 +64095,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/youbot/i],
-      describe: function describe105() {
+      describe: function describe107() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "You.com"
@@ -67427,7 +64103,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/ia_archiver/i],
-      describe: function describe106() {
+      describe: function describe108() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Internet Archive"
@@ -67435,22 +64111,6 @@ var init_bowser = __esm({
       }
     }, {
       test: [/meta-webindexer/i],
-      describe: function describe107() {
-        return {
-          type: PLATFORMS_MAP.bot,
-          vendor: "Meta"
-        };
-      }
-    }, {
-      test: [/meta-externalads/i],
-      describe: function describe108() {
-        return {
-          type: PLATFORMS_MAP.bot,
-          vendor: "Meta"
-        };
-      }
-    }, {
-      test: [/meta-externalagent/i],
       describe: function describe109() {
         return {
           type: PLATFORMS_MAP.bot,
@@ -67458,7 +64118,7 @@ var init_bowser = __esm({
         };
       }
     }, {
-      test: [/meta-externalfetcher/i],
+      test: [/meta-externalads/i],
       describe: function describe110() {
         return {
           type: PLATFORMS_MAP.bot,
@@ -67466,7 +64126,7 @@ var init_bowser = __esm({
         };
       }
     }, {
-      test: [/facebookexternalhit/i, /facebookcatalog/i],
+      test: [/meta-externalagent/i],
       describe: function describe111() {
         return {
           type: PLATFORMS_MAP.bot,
@@ -67474,8 +64134,24 @@ var init_bowser = __esm({
         };
       }
     }, {
-      test: [/slackbot/i, /slack-imgProxy/i],
+      test: [/meta-externalfetcher/i],
       describe: function describe112() {
+        return {
+          type: PLATFORMS_MAP.bot,
+          vendor: "Meta"
+        };
+      }
+    }, {
+      test: [/facebookexternalhit/i, /facebookcatalog/i],
+      describe: function describe113() {
+        return {
+          type: PLATFORMS_MAP.bot,
+          vendor: "Meta"
+        };
+      }
+    }, {
+      test: [/slackbot/i, /slack-imgProxy/i],
+      describe: function describe114() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Slack"
@@ -67483,7 +64159,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/yahoo/i],
-      describe: function describe113() {
+      describe: function describe115() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Yahoo"
@@ -67491,7 +64167,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/yandexbot/i, /yandexmobilebot/i],
-      describe: function describe114() {
+      describe: function describe116() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Yandex"
@@ -67499,7 +64175,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/pingdom/i],
-      describe: function describe115() {
+      describe: function describe117() {
         return {
           type: PLATFORMS_MAP.bot,
           vendor: "Pingdom"
@@ -67507,7 +64183,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/huawei/i],
-      describe: function describe116(ua) {
+      describe: function describe118(ua) {
         var model = Utils.getFirstMatch(/(can-l01)/i, ua) && "Nova";
         var platform3 = {
           type: PLATFORMS_MAP.mobile,
@@ -67518,7 +64194,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/nexus\s*(?:7|8|9|10).*/i],
-      describe: function describe117() {
+      describe: function describe119() {
         return {
           type: PLATFORMS_MAP.tablet,
           vendor: "Nexus"
@@ -67526,7 +64202,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/ipad/i],
-      describe: function describe118() {
+      describe: function describe120() {
         return {
           type: PLATFORMS_MAP.tablet,
           vendor: "Apple",
@@ -67537,7 +64213,7 @@ var init_bowser = __esm({
       test: function test7(parser) {
         return Utils.isFirefoxOnIpad(parser.getUA());
       },
-      describe: function describe119() {
+      describe: function describe121() {
         return {
           type: PLATFORMS_MAP.tablet,
           vendor: "Apple",
@@ -67546,7 +64222,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/kftt build/i],
-      describe: function describe120() {
+      describe: function describe122() {
         return {
           type: PLATFORMS_MAP.tablet,
           vendor: "Amazon",
@@ -67555,7 +64231,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/silk/i],
-      describe: function describe121() {
+      describe: function describe123() {
         return {
           type: PLATFORMS_MAP.tablet,
           vendor: "Amazon"
@@ -67563,7 +64239,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/tablet(?! pc)/i],
-      describe: function describe122() {
+      describe: function describe124() {
         return {
           type: PLATFORMS_MAP.tablet
         };
@@ -67574,7 +64250,7 @@ var init_bowser = __esm({
         var likeIDevice = parser.test(/like (ipod|iphone)/i);
         return iDevice && !likeIDevice;
       },
-      describe: function describe123(ua) {
+      describe: function describe125(ua) {
         var model = Utils.getFirstMatch(/(ipod|iphone)/i, ua);
         return {
           type: PLATFORMS_MAP.mobile,
@@ -67584,7 +64260,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/nexus\s*[0-6].*/i, /galaxy nexus/i],
-      describe: function describe124() {
+      describe: function describe126() {
         return {
           type: PLATFORMS_MAP.mobile,
           vendor: "Nexus"
@@ -67592,7 +64268,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/Nokia/i],
-      describe: function describe125(ua) {
+      describe: function describe127(ua) {
         var model = Utils.getFirstMatch(/Nokia\s+([0-9]+(\.[0-9]+)?)/i, ua);
         var platform3 = {
           type: PLATFORMS_MAP.mobile,
@@ -67603,7 +64279,7 @@ var init_bowser = __esm({
       }
     }, {
       test: [/[^-]mobi/i],
-      describe: function describe126() {
+      describe: function describe128() {
         return {
           type: PLATFORMS_MAP.mobile
         };
@@ -67612,7 +64288,7 @@ var init_bowser = __esm({
       test: function test9(parser) {
         return parser.getBrowserName(true) === "blackberry";
       },
-      describe: function describe127() {
+      describe: function describe129() {
         return {
           type: PLATFORMS_MAP.mobile,
           vendor: "BlackBerry"
@@ -67622,7 +64298,7 @@ var init_bowser = __esm({
       test: function test10(parser) {
         return parser.getBrowserName(true) === "bada";
       },
-      describe: function describe128() {
+      describe: function describe130() {
         return {
           type: PLATFORMS_MAP.mobile
         };
@@ -67631,7 +64307,7 @@ var init_bowser = __esm({
       test: function test11(parser) {
         return parser.getBrowserName() === "windows phone";
       },
-      describe: function describe129() {
+      describe: function describe131() {
         return {
           type: PLATFORMS_MAP.mobile,
           vendor: "Microsoft"
@@ -67642,7 +64318,7 @@ var init_bowser = __esm({
         var osMajorVersion = Number(String(parser.getOSVersion()).split(".")[0]);
         return parser.getOSName(true) === "android" && osMajorVersion >= 3;
       },
-      describe: function describe130() {
+      describe: function describe132() {
         return {
           type: PLATFORMS_MAP.tablet
         };
@@ -67651,21 +64327,21 @@ var init_bowser = __esm({
       test: function test13(parser) {
         return parser.getOSName(true) === "android";
       },
-      describe: function describe131() {
+      describe: function describe133() {
         return {
           type: PLATFORMS_MAP.mobile
         };
       }
     }, {
       test: [/smart-?tv|smarttv/i],
-      describe: function describe132() {
+      describe: function describe134() {
         return {
           type: PLATFORMS_MAP.tv
         };
       }
     }, {
       test: [/netcast/i],
-      describe: function describe133() {
+      describe: function describe135() {
         return {
           type: PLATFORMS_MAP.tv
         };
@@ -67674,7 +64350,7 @@ var init_bowser = __esm({
       test: function test14(parser) {
         return parser.getOSName(true) === "macos";
       },
-      describe: function describe134() {
+      describe: function describe136() {
         return {
           type: PLATFORMS_MAP.desktop,
           vendor: "Apple"
@@ -67684,7 +64360,7 @@ var init_bowser = __esm({
       test: function test15(parser) {
         return parser.getOSName(true) === "windows";
       },
-      describe: function describe135() {
+      describe: function describe137() {
         return {
           type: PLATFORMS_MAP.desktop
         };
@@ -67693,36 +64369,53 @@ var init_bowser = __esm({
       test: function test16(parser) {
         return parser.getOSName(true) === "linux";
       },
-      describe: function describe136() {
+      describe: function describe138() {
         return {
           type: PLATFORMS_MAP.desktop
         };
       }
     }, {
       test: function test17(parser) {
+        return parser.getOSName(true) === "chrome os";
+      },
+      describe: function describe139() {
+        return {
+          type: PLATFORMS_MAP.desktop
+        };
+      }
+    }, {
+      test: function test18(parser) {
         return parser.getOSName(true) === "playstation 4";
       },
-      describe: function describe137() {
+      describe: function describe140() {
         return {
           type: PLATFORMS_MAP.tv
         };
       }
     }, {
-      test: function test18(parser) {
+      test: function test19(parser) {
         return parser.getOSName(true) === "roku";
       },
-      describe: function describe138() {
+      describe: function describe141() {
         return {
           type: PLATFORMS_MAP.tv
         };
       }
     }];
     parser_engines_default = [{
-      test: function test19(parser) {
+      test: function test20(parser) {
         return parser.getBrowserName(true) === "microsoft edge";
       },
-      describe: function describe139(ua) {
-        if (/\sedg\//i.test(ua)) return {
+      describe: function describe142(ua) {
+        if (/\sedgios\//i.test(ua)) {
+          var engine = {
+            name: ENGINE_MAP.WebKit
+          };
+          var _version = Utils.getFirstMatch(/webkit\/(\d+(\.?_?\d+)+)/i, ua);
+          if (_version) engine.version = _version;
+          return engine;
+        }
+        if (/\sedga?\//i.test(ua)) return {
           name: ENGINE_MAP.Blink
         };
         var version = Utils.getFirstMatch(/edge\/(\d+(\.?_?\d+)+)/i, ua);
@@ -67732,17 +64425,17 @@ var init_bowser = __esm({
         };
       }
     }, {
-      test: function test20(parser) {
+      test: function test21(parser) {
         return parser.getBrowserName(true) === "ladybird";
       },
-      describe: function describe140() {
+      describe: function describe143() {
         return {
           name: ENGINE_MAP.LibWeb
         };
       }
     }, {
       test: [/trident/i],
-      describe: function describe141(ua) {
+      describe: function describe144(ua) {
         var engine = {
           name: ENGINE_MAP.Trident
         };
@@ -67751,10 +64444,10 @@ var init_bowser = __esm({
         return engine;
       }
     }, {
-      test: function test21(parser) {
+      test: function test22(parser) {
         return parser.test(/presto/i);
       },
-      describe: function describe142(ua) {
+      describe: function describe145(ua) {
         var engine = {
           name: ENGINE_MAP.Presto
         };
@@ -67763,12 +64456,12 @@ var init_bowser = __esm({
         return engine;
       }
     }, {
-      test: function test22(parser) {
+      test: function test23(parser) {
         var isGecko = parser.test(/gecko/i);
         var likeGecko = parser.test(/like gecko/i);
         return isGecko && !likeGecko;
       },
-      describe: function describe143(ua) {
+      describe: function describe146(ua) {
         var engine = {
           name: ENGINE_MAP.Gecko
         };
@@ -67778,14 +64471,14 @@ var init_bowser = __esm({
       }
     }, {
       test: [/(apple)?webkit\/537\.36/i],
-      describe: function describe144() {
+      describe: function describe147() {
         return {
           name: ENGINE_MAP.Blink
         };
       }
     }, {
       test: [/(apple)?webkit/i],
-      describe: function describe145(ua) {
+      describe: function describe148(ua) {
         var engine = {
           name: ENGINE_MAP.WebKit
         };
@@ -67831,7 +64524,7 @@ var init_bowser = __esm({
       _proto.getUA = function getUA() {
         return this._ua;
       };
-      _proto.test = function test23(regex) {
+      _proto.test = function test24(regex) {
         return regex.test(this._ua);
       };
       _proto.parseBrowser = function parseBrowser() {
@@ -68076,10 +64769,10 @@ var init_bowser = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/createUserAgentStringParsingProvider.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/createUserAgentStringParsingProvider.js
 var createUserAgentStringParsingProvider;
 var init_createUserAgentStringParsingProvider = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/createUserAgentStringParsingProvider.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/createUserAgentStringParsingProvider.js"() {
     createUserAgentStringParsingProvider = ({ serviceId, clientVersion }) => async (config) => {
       const module2 = await Promise.resolve().then(() => (init_bowser(), bowser_exports));
       const parse2 = module2.parse ?? module2.default.parse ?? (() => "");
@@ -68103,10 +64796,10 @@ var init_createUserAgentStringParsingProvider = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/defaultUserAgent.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/defaultUserAgent.js
 var fallback;
 var init_defaultUserAgent2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/defaultUserAgent.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-user-agent-browser/defaultUserAgent.js"() {
     fallback = {
       os(ua) {
         if (/iPhone|iPad|iPod/.test(ua)) {
@@ -68145,17 +64838,17 @@ var init_defaultUserAgent2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/isIpAddress.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/isIpAddress.js
 var init_isIpAddress2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/isIpAddress.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/isIpAddress.js"() {
     init_endpoints();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/isVirtualHostableS3Bucket.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/isVirtualHostableS3Bucket.js
 var isVirtualHostableS3Bucket;
 var init_isVirtualHostableS3Bucket = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/isVirtualHostableS3Bucket.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/isVirtualHostableS3Bucket.js"() {
     init_endpoints();
     init_isIpAddress2();
     isVirtualHostableS3Bucket = (value, allowSubDomains = false) => {
@@ -68184,10 +64877,10 @@ var init_isVirtualHostableS3Bucket = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/parseArn.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/parseArn.js
 var ARN_DELIMITER, RESOURCE_DELIMITER, parseArn;
 var init_parseArn = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/parseArn.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/lib/aws/parseArn.js"() {
     ARN_DELIMITER = ":";
     RESOURCE_DELIMITER = "/";
     parseArn = (value) => {
@@ -68211,10 +64904,10 @@ var init_parseArn = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/aws.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/aws.js
 var awsEndpointFunctions;
 var init_aws = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/aws.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/aws.js"() {
     init_endpoints();
     init_isVirtualHostableS3Bucket();
     init_parseArn();
@@ -68228,17 +64921,17 @@ var init_aws = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveEndpoint.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveEndpoint.js
 var init_resolveEndpoint2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveEndpoint.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveEndpoint.js"() {
     init_endpoints();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveDefaultAwsRegionalEndpointsConfig.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveDefaultAwsRegionalEndpointsConfig.js
 var resolveDefaultAwsRegionalEndpointsConfig, toEndpointV12;
 var init_resolveDefaultAwsRegionalEndpointsConfig = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveDefaultAwsRegionalEndpointsConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/resolveDefaultAwsRegionalEndpointsConfig.js"() {
     init_protocols();
     resolveDefaultAwsRegionalEndpointsConfig = (input) => {
       if (typeof input.endpointProvider !== "function") {
@@ -68261,22 +64954,22 @@ var init_resolveDefaultAwsRegionalEndpointsConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/types/EndpointError.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/types/EndpointError.js
 var init_EndpointError2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/types/EndpointError.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/util-endpoints/types/EndpointError.js"() {
     init_endpoints();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/awsRegionConfig.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/awsRegionConfig.js
 var init_awsRegionConfig = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/awsRegionConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/awsRegionConfig.js"() {
     init_config2();
     init_config2();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/stsRegionDefaultResolver.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/stsRegionDefaultResolver.js
 function stsRegionDefaultResolver(loaderConfig = {}) {
   return loadConfig({
     ...NODE_REGION_CONFIG_OPTIONS,
@@ -68290,7 +64983,7 @@ function stsRegionDefaultResolver(loaderConfig = {}) {
 }
 var warning;
 var init_stsRegionDefaultResolver = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/stsRegionDefaultResolver.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/stsRegionDefaultResolver.js"() {
     init_config2();
     warning = {
       silence: false
@@ -68298,10 +64991,10 @@ var init_stsRegionDefaultResolver = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/extensions.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/extensions.js
 var getAwsRegionExtensionConfiguration, resolveAwsRegionExtensionConfiguration;
 var init_extensions = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/extensions.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/region-config-resolver/extensions.js"() {
     getAwsRegionExtensionConfiguration = (runtimeConfig) => {
       return {
         setRegion(region) {
@@ -68320,7 +65013,7 @@ var init_extensions = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/index.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/index.js
 var client_exports2 = {};
 __export(client_exports2, {
   DEFAULT_UA_APP_ID: () => DEFAULT_UA_APP_ID,
@@ -68376,7 +65069,7 @@ __export(client_exports2, {
   userAgentMiddleware: () => userAgentMiddleware
 });
 var init_client3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/client/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/client/index.js"() {
     init_emitWarningIfUnsupportedVersion();
     init_longPollMiddleware();
     init_setCredentialFeature();
@@ -68408,28 +65101,28 @@ var init_client3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getDateHeader.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getDateHeader.js
 var getDateHeader, getAgeHeader;
 var init_getDateHeader = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getDateHeader.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getDateHeader.js"() {
     init_protocols();
     getDateHeader = (response) => HttpResponse.isInstance(response) ? response.headers?.date ?? response.headers?.Date : void 0;
     getAgeHeader = (response) => HttpResponse.isInstance(response) ? response.headers?.age ?? response.headers?.Age : void 0;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getSkewCorrectedDate.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getSkewCorrectedDate.js
 var getSkewCorrectedDate;
 var init_getSkewCorrectedDate = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getSkewCorrectedDate.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getSkewCorrectedDate.js"() {
     getSkewCorrectedDate = (systemClockOffset) => new Date(Date.now() + systemClockOffset);
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getUpdatedSystemClockOffset.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getUpdatedSystemClockOffset.js
 var getUpdatedSystemClockOffset;
 var init_getUpdatedSystemClockOffset = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getUpdatedSystemClockOffset.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getUpdatedSystemClockOffset.js"() {
     getUpdatedSystemClockOffset = (clockTime, currentSystemClockOffset, timeRequestSent, ageHeader) => {
       if (ageHeader !== void 0) {
         return currentSystemClockOffset;
@@ -68447,19 +65140,19 @@ var init_getUpdatedSystemClockOffset = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/index.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/index.js
 var init_utils3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/index.js"() {
     init_getDateHeader();
     init_getSkewCorrectedDate();
     init_getUpdatedSystemClockOffset();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4Signer.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4Signer.js
 var import_types26, throwSigningPropertyError, hasEventStreamOutput, validateSigningProperties, AwsSdkSigV4Signer, AWSSDKSigV4Signer;
 var init_AwsSdkSigV4Signer = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4Signer.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4Signer.js"() {
     init_protocols();
     import_types26 = __toESM(require_dist_cjs());
     init_utils3();
@@ -68562,10 +65255,10 @@ var init_AwsSdkSigV4Signer = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4ASigner.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4ASigner.js
 var AwsSdkSigV4ASigner;
 var init_AwsSdkSigV4ASigner = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4ASigner.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/AwsSdkSigV4ASigner.js"() {
     init_protocols();
     init_utils3();
     init_AwsSdkSigV4Signer();
@@ -68594,26 +65287,26 @@ var init_AwsSdkSigV4ASigner = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getArrayForCommaSeparatedString.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getArrayForCommaSeparatedString.js
 var getArrayForCommaSeparatedString;
 var init_getArrayForCommaSeparatedString = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getArrayForCommaSeparatedString.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getArrayForCommaSeparatedString.js"() {
     getArrayForCommaSeparatedString = (str) => typeof str === "string" && str.length > 0 ? str.split(",").map((item) => item.trim()) : [];
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getBearerTokenEnvKey.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getBearerTokenEnvKey.js
 var getBearerTokenEnvKey;
 var init_getBearerTokenEnvKey = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getBearerTokenEnvKey.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/utils/getBearerTokenEnvKey.js"() {
     getBearerTokenEnvKey = (signingName) => `AWS_BEARER_TOKEN_${signingName.replace(/[\s-]/g, "_").toUpperCase()}`;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/NODE_AUTH_SCHEME_PREFERENCE_OPTIONS.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/NODE_AUTH_SCHEME_PREFERENCE_OPTIONS.js
 var NODE_AUTH_SCHEME_PREFERENCE_ENV_KEY, NODE_AUTH_SCHEME_PREFERENCE_CONFIG_KEY, NODE_AUTH_SCHEME_PREFERENCE_OPTIONS;
 var init_NODE_AUTH_SCHEME_PREFERENCE_OPTIONS = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/NODE_AUTH_SCHEME_PREFERENCE_OPTIONS.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/NODE_AUTH_SCHEME_PREFERENCE_OPTIONS.js"() {
     init_getArrayForCommaSeparatedString();
     init_getBearerTokenEnvKey();
     NODE_AUTH_SCHEME_PREFERENCE_ENV_KEY = "AWS_AUTH_SCHEME_PREFERENCE";
@@ -68642,10 +65335,10 @@ var init_NODE_AUTH_SCHEME_PREFERENCE_OPTIONS = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4AConfig.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4AConfig.js
 var resolveAwsSdkSigV4AConfig, NODE_SIGV4A_CONFIG_OPTIONS;
 var init_resolveAwsSdkSigV4AConfig = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4AConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4AConfig.js"() {
     init_dist_es();
     init_config2();
     resolveAwsSdkSigV4AConfig = (config) => {
@@ -69234,7 +65927,7 @@ ${toHex2(hashedRequest)}`;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4Config.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4Config.js
 function normalizeCredentialProvider(config, { credentials, credentialDefaultProvider }) {
   let credentialsProvider;
   if (credentials) {
@@ -69268,7 +65961,7 @@ function bindCallerConfig(config, credentialsProvider) {
 }
 var import_signature_v4, bindResolveAwsSdkSigV4Config;
 var init_resolveAwsSdkSigV4Config = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4Config.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/resolveAwsSdkSigV4Config.js"() {
     init_client3();
     init_dist_es();
     import_signature_v4 = __toESM(require_dist_cjs2());
@@ -69372,9 +66065,9 @@ var init_resolveAwsSdkSigV4Config = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/index.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/index.js
 var init_aws_sdk = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/index.js"() {
     init_AwsSdkSigV4Signer();
     init_AwsSdkSigV4ASigner();
     init_NODE_AUTH_SCHEME_PREFERENCE_OPTIONS();
@@ -69383,10 +66076,10 @@ var init_aws_sdk = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-node-config.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-node-config.js
 var ENV_DISABLE_CLOCK_SKEW_CORRECTION, CONFIG_DISABLE_CLOCK_SKEW_CORRECTION, NODE_DISABLE_CLOCK_SKEW_CORRECTION_CONFIG_OPTIONS;
 var init_clock_skew_node_config = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-node-config.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-node-config.js"() {
     init_config2();
     ENV_DISABLE_CLOCK_SKEW_CORRECTION = "AWS_DISABLE_CLOCK_SKEW_CORRECTION";
     CONFIG_DISABLE_CLOCK_SKEW_CORRECTION = "disable_clock_skew_correction";
@@ -69398,17 +66091,17 @@ var init_clock_skew_node_config = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-defaults.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-defaults.js
 var DEFAULT_DISABLE_CLOCK_SKEW_CORRECTION;
 var init_clock_skew_defaults = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-defaults.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/aws_sdk/clock-skew-defaults.js"() {
     init_config2();
     init_clock_skew_node_config();
     DEFAULT_DISABLE_CLOCK_SKEW_CORRECTION = loadConfig(NODE_DISABLE_CLOCK_SKEW_CORRECTION_CONFIG_OPTIONS);
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/index.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/index.js
 var httpAuthSchemes_exports = {};
 __export(httpAuthSchemes_exports, {
   AWSSDKSigV4Signer: () => AWSSDKSigV4Signer,
@@ -69424,7 +66117,7 @@ __export(httpAuthSchemes_exports, {
 });
 var resolveAwsSdkSigV4Config, resolveAWSSDKSigV4Config;
 var init_httpAuthSchemes2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/httpAuthSchemes/index.js"() {
     init_aws_sdk();
     init_getBearerTokenEnvKey();
     init_aws_sdk();
@@ -69434,9 +66127,9 @@ var init_httpAuthSchemes2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-env@3.972.84/node_modules/@aws-sdk/credential-provider-env/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-env@3.972.86/node_modules/@aws-sdk/credential-provider-env/dist-cjs/index.js
 var require_dist_cjs3 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-env@3.972.84/node_modules/@aws-sdk/credential-provider-env/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-env@3.972.86/node_modules/@aws-sdk/credential-provider-env/dist-cjs/index.js"(exports2) {
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { CredentialsProviderError: CredentialsProviderError2 } = (init_config2(), __toCommonJS(config_exports));
     var ENV_KEY = "AWS_ACCESS_KEY_ID";
@@ -70693,9 +67386,9 @@ or increase socketAcquisitionWarningTimeout=(millis) in the NodeHttpHandler conf
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-http@3.972.86/node_modules/@aws-sdk/credential-provider-http/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-http@3.972.88/node_modules/@aws-sdk/credential-provider-http/dist-cjs/index.js
 var require_dist_cjs6 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-http@3.972.86/node_modules/@aws-sdk/credential-provider-http/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-http@3.972.88/node_modules/@aws-sdk/credential-provider-http/dist-cjs/index.js"(exports2) {
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { CredentialsProviderError: CredentialsProviderError2 } = (init_config2(), __toCommonJS(config_exports));
     var { NodeHttpHandler } = require_dist_cjs5();
@@ -70852,7 +67545,7 @@ Set AWS_CONTAINER_CREDENTIALS_FULL_URI or AWS_CONTAINER_CREDENTIALS_RELATIVE_URI
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthSchemeProvider.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthSchemeProvider.js
 function createAwsAuthSigv4HttpAuthOption(authParameters) {
   return {
     schemeId: "aws.auth#sigv4",
@@ -70875,7 +67568,7 @@ function createSmithyApiNoAuthHttpAuthOption(authParameters) {
 }
 var defaultSSOOIDCHttpAuthSchemeParametersProvider, defaultSSOOIDCHttpAuthSchemeProvider, resolveHttpAuthSchemeConfig;
 var init_httpAuthSchemeProvider = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthSchemeProvider.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthSchemeProvider.js"() {
     init_httpAuthSchemes2();
     init_client2();
     defaultSSOOIDCHttpAuthSchemeParametersProvider = async (config, context, input) => {
@@ -70910,10 +67603,10 @@ var init_httpAuthSchemeProvider = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/EndpointParameters.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/EndpointParameters.js
 var resolveClientEndpointParameters, commonParams;
 var init_EndpointParameters = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/EndpointParameters.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/EndpointParameters.js"() {
     resolveClientEndpointParameters = (options) => {
       return Object.assign(options, {
         useDualstackEndpoint: options.useDualstackEndpoint ?? false,
@@ -70930,13 +67623,13 @@ var init_EndpointParameters = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/package.json
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/package.json
 var package_default;
 var init_package = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/package.json"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/package.json"() {
     package_default = {
       name: "@aws-sdk/nested-clients",
-      version: "3.998.3",
+      version: "3.998.5",
       description: "Nested clients for AWS SDK packages.",
       homepage: "https://github.com/aws/aws-sdk-js-v3/tree/main/packages/nested-clients",
       license: "Apache-2.0",
@@ -71036,10 +67729,10 @@ var init_package = __esm({
         "test:watch": "yarn g:vitest watch"
       },
       dependencies: {
-        "@aws-sdk/core": "^3.981.0",
+        "@aws-sdk/core": "^3.981.2",
         "@aws-sdk/signature-v4-multi-region": "^3.996.52",
         "@aws-sdk/types": "^3.975.1",
-        "@smithy/core": "^3.40.0",
+        "@smithy/core": "^3.41.1",
         "@smithy/fetch-http-handler": "^5.8.1",
         "@smithy/node-http-handler": "^4.14.2",
         "@smithy/types": "^4.20.0",
@@ -71058,10 +67751,10 @@ var init_package = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/cbor-types.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/cbor-types.js
 var majorUint64, majorNegativeInt64, majorUnstructuredByteString, majorUtf8String, majorList, majorMap, majorTag, majorSpecial, specialFalse, specialTrue, specialNull, specialUndefined, extendedOneByte, extendedFloat16, extendedFloat32, extendedFloat64, minorIndefinite, tagSymbol;
 var init_cbor_types = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/cbor-types.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/cbor-types.js"() {
     majorUint64 = 0;
     majorNegativeInt64 = 1;
     majorUnstructuredByteString = 2;
@@ -71083,10 +67776,10 @@ var init_cbor_types = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/parseCborBody.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/parseCborBody.js
 var loadSmithyRpcV2CborErrorCode;
 var init_parseCborBody = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/parseCborBody.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/parseCborBody.js"() {
     loadSmithyRpcV2CborErrorCode = (output, data) => {
       const sanitizeErrorCode2 = (rawValue) => {
         let cleanValue = rawValue;
@@ -71108,7 +67801,7 @@ var init_parseCborBody = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeSerializer2.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeSerializer2.js
 function loadCborStructIterator(ns) {
   const schema = ns.getSchema();
   const existing = schema[CBOR_STRUCT_CACHE];
@@ -71671,7 +68364,7 @@ function writeTimestamp(date2) {
 }
 var CborShapeSerializer2, CBOR_STRUCT_CACHE, USE_BUFFER, textEncoder, INITIAL_BUFFER_SIZE2, buf, view, cursor, STRING_CACHE_MAX, stringEncodeCache, encodeCacheEpoch, encodeCacheSaturated;
 var init_CborShapeSerializer2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeSerializer2.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeSerializer2.js"() {
     init_transport();
     init_protocols();
     init_schema();
@@ -71705,7 +68398,7 @@ var init_CborShapeSerializer2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeDeserializer2.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeDeserializer2.js
 function readValue(ns) {
   if (pos >= end) {
     throw new Error("unexpected end of CBOR payload.");
@@ -72314,7 +69007,7 @@ function transformObject(ns, value) {
 }
 var CborShapeDeserializer2, USE_BUFFER2, textDecoder, payload, isBuffer, dataView, pos, end, STRING_CACHE_SIZE, stringCache, stringCacheEpochs, cacheEpoch;
 var init_CborShapeDeserializer2 = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeDeserializer2.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/codec-v2/CborShapeDeserializer2.js"() {
     init_transport();
     init_protocols();
     init_schema();
@@ -72349,10 +69042,10 @@ var init_CborShapeDeserializer2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/CborCodec.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/CborCodec.js
 var CborCodec;
 var init_CborCodec = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/CborCodec.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/CborCodec.js"() {
     init_protocols();
     init_CborShapeSerializer2();
     init_CborShapeDeserializer2();
@@ -72371,10 +69064,10 @@ var init_CborCodec = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/SmithyRpcV2CborProtocol.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/SmithyRpcV2CborProtocol.js
 var SmithyRpcV2CborProtocol;
 var init_SmithyRpcV2CborProtocol = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/SmithyRpcV2CborProtocol.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/SmithyRpcV2CborProtocol.js"() {
     init_protocols();
     init_schema();
     init_CborCodec();
@@ -72451,18 +69144,18 @@ var init_SmithyRpcV2CborProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/index.js
+// node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/index.js
 var init_cbor = __esm({
-  "node_modules/.pnpm/@smithy+core@3.41.0/node_modules/@smithy/core/dist-es/submodules/cbor/index.js"() {
+  "node_modules/.pnpm/@smithy+core@3.41.1/node_modules/@smithy/core/dist-es/submodules/cbor/index.js"() {
     init_parseCborBody();
     init_SmithyRpcV2CborProtocol();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ProtocolLib.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ProtocolLib.js
 var ProtocolLib;
 var init_ProtocolLib = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ProtocolLib.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ProtocolLib.js"() {
     init_client2();
     init_schema();
     ProtocolLib = class {
@@ -72600,10 +69293,10 @@ var init_ProtocolLib = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/cbor/AwsSmithyRpcV2CborProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/cbor/AwsSmithyRpcV2CborProtocol.js
 var AwsSmithyRpcV2CborProtocol;
 var init_AwsSmithyRpcV2CborProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/cbor/AwsSmithyRpcV2CborProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/cbor/AwsSmithyRpcV2CborProtocol.js"() {
     init_cbor();
     init_schema();
     init_ProtocolLib();
@@ -72657,10 +69350,10 @@ var init_AwsSmithyRpcV2CborProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJsonRpcProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJsonRpcProtocol.js
 var AwsJsonRpcProtocol;
 var init_AwsJsonRpcProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJsonRpcProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJsonRpcProtocol.js"() {
     init_protocols();
     init_schema();
     init_ProtocolLib();
@@ -72738,10 +69431,10 @@ var init_AwsJsonRpcProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_0Protocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_0Protocol.js
 var AwsJson1_0Protocol;
 var init_AwsJson1_0Protocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_0Protocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_0Protocol.js"() {
     init_AwsJsonRpcProtocol();
     AwsJson1_0Protocol = class extends AwsJsonRpcProtocol {
       constructor({ defaultNamespace, errorTypeRegistries: errorTypeRegistries5, serviceTarget, awsQueryCompatible, jsonCodec }) {
@@ -72766,10 +69459,10 @@ var init_AwsJson1_0Protocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_1Protocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_1Protocol.js
 var AwsJson1_1Protocol;
 var init_AwsJson1_1Protocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_1Protocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsJson1_1Protocol.js"() {
     init_AwsJsonRpcProtocol();
     AwsJson1_1Protocol = class extends AwsJsonRpcProtocol {
       constructor({ defaultNamespace, errorTypeRegistries: errorTypeRegistries5, serviceTarget, awsQueryCompatible, jsonCodec }) {
@@ -72794,10 +69487,10 @@ var init_AwsJson1_1Protocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsRestJsonProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsRestJsonProtocol.js
 var AwsRestJsonProtocol;
 var init_AwsRestJsonProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsRestJsonProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsRestJsonProtocol.js"() {
     init_protocols();
     init_schema();
     init_ProtocolLib();
@@ -72884,10 +69577,10 @@ var init_AwsRestJsonProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsSmithyRpcV2JsonProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsSmithyRpcV2JsonProtocol.js
 var AwsSmithyRpcV2JsonProtocol;
 var init_AwsSmithyRpcV2JsonProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsSmithyRpcV2JsonProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/AwsSmithyRpcV2JsonProtocol.js"() {
     init_protocols();
     init_schema();
     init_ProtocolLib();
@@ -73303,10 +69996,10 @@ var require_dist_cjs7 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js
 var SerdeContextConfig2;
 var init_ConfigurableSerdeContext2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/ConfigurableSerdeContext.js"() {
     SerdeContextConfig2 = class {
       serdeContext;
       setSerdeContext(serdeContext) {
@@ -73316,10 +70009,10 @@ var init_ConfigurableSerdeContext2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/UnionSerde.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/UnionSerde.js
 var UnionSerde2;
 var init_UnionSerde2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/UnionSerde.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/UnionSerde.js"() {
     UnionSerde2 = class {
       from;
       to;
@@ -73349,19 +70042,19 @@ var init_UnionSerde2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/writeKey.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/writeKey.js
 function writeKey2(obj) {
   Object.defineProperty(obj, "__proto__", { value: void 0, writable: true, enumerable: true, configurable: true });
 }
 var init_writeKey2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/writeKey.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/writeKey.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeDeserializer.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeDeserializer.js
 var import_xml_builder, XmlShapeDeserializer;
 var init_XmlShapeDeserializer = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeDeserializer.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeDeserializer.js"() {
     import_xml_builder = __toESM(require_dist_cjs7());
     init_client2();
     init_protocols();
@@ -73515,10 +70208,10 @@ var init_XmlShapeDeserializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/QueryShapeSerializer.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/QueryShapeSerializer.js
 var QueryShapeSerializer;
 var init_QueryShapeSerializer = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/QueryShapeSerializer.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/QueryShapeSerializer.js"() {
     init_protocols();
     init_schema();
     init_serde();
@@ -73695,10 +70388,10 @@ var init_QueryShapeSerializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsQueryProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsQueryProtocol.js
 var AwsQueryProtocol;
 var init_AwsQueryProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsQueryProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsQueryProtocol.js"() {
     init_protocols();
     init_schema();
     init_ProtocolLib();
@@ -73835,10 +70528,10 @@ var init_AwsQueryProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsEc2QueryProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsEc2QueryProtocol.js
 var AwsEc2QueryProtocol;
 var init_AwsEc2QueryProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsEc2QueryProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/query/AwsEc2QueryProtocol.js"() {
     init_AwsQueryProtocol();
     AwsEc2QueryProtocol = class extends AwsQueryProtocol {
       options;
@@ -73863,20 +70556,20 @@ var init_AwsEc2QueryProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/common.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/common.js
 var collectBodyString2;
 var init_common2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/common.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/common.js"() {
     init_protocols();
     init_serde();
     collectBodyString2 = (streamBody, context) => collectBody(streamBody, context).then((body) => (context?.utf8Encoder ?? toUtf8)(body));
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/parseXmlBody.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/parseXmlBody.js
 var import_xml_builder2, parseXmlBody, parseXmlErrorBody, loadRestXmlErrorCode;
 var init_parseXmlBody = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/parseXmlBody.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/parseXmlBody.js"() {
     import_xml_builder2 = __toESM(require_dist_cjs7());
     init_client2();
     init_common2();
@@ -73925,10 +70618,10 @@ var init_parseXmlBody = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeSerializer.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeSerializer.js
 var import_xml_builder3, XmlShapeSerializer;
 var init_XmlShapeSerializer = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeSerializer.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlShapeSerializer.js"() {
     import_xml_builder3 = __toESM(require_dist_cjs7());
     init_protocols();
     init_schema();
@@ -74203,10 +70896,10 @@ var init_XmlShapeSerializer = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlCodec.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlCodec.js
 var XmlCodec;
 var init_XmlCodec = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlCodec.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/XmlCodec.js"() {
     init_ConfigurableSerdeContext2();
     init_XmlShapeDeserializer();
     init_XmlShapeSerializer();
@@ -74230,10 +70923,10 @@ var init_XmlCodec = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/AwsRestXmlProtocol.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/AwsRestXmlProtocol.js
 var AwsRestXmlProtocol;
 var init_AwsRestXmlProtocol = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/AwsRestXmlProtocol.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/xml/AwsRestXmlProtocol.js"() {
     init_protocols();
     init_schema();
     init_ProtocolLib();
@@ -74329,10 +71022,10 @@ var init_AwsRestXmlProtocol = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/awsExpectUnion.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/awsExpectUnion.js
 var awsExpectUnion;
 var init_awsExpectUnion = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/awsExpectUnion.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/json/awsExpectUnion.js"() {
     init_serde();
     awsExpectUnion = (value) => {
       if (value == null) {
@@ -74346,10 +71039,10 @@ var init_awsExpectUnion = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/coercing-serializers.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/coercing-serializers.js
 var _toStr, _toBool, _toNum;
 var init_coercing_serializers = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/coercing-serializers.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/coercing-serializers.js"() {
     _toStr = (val) => {
       if (val == null) {
         return val;
@@ -74406,7 +71099,7 @@ var init_coercing_serializers = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/index.js
+// node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/index.js
 var protocols_exports2 = {};
 __export(protocols_exports2, {
   AwsEc2QueryProtocol: () => AwsEc2QueryProtocol,
@@ -74441,7 +71134,7 @@ __export(protocols_exports2, {
   parseXmlErrorBody: () => parseXmlErrorBody
 });
 var init_protocols2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+core@3.981.0/node_modules/@aws-sdk/core/dist-es/submodules/protocols/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+core@3.981.2/node_modules/@aws-sdk/core/dist-es/submodules/protocols/index.js"() {
     init_AwsSmithyRpcV2CborProtocol();
     init_AwsJson1_0Protocol();
     init_AwsJson1_1Protocol();
@@ -74462,10 +71155,10 @@ var init_protocols2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/bdd.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/bdd.js
 var k, a, b, c, d, e, f, g, h, i, j, _data, root, r, nodes, bdd;
 var init_bdd = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/bdd.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/bdd.js"() {
     init_endpoints();
     k = "ref";
     a = -1;
@@ -74555,10 +71248,10 @@ var init_bdd = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/endpointResolver.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/endpointResolver.js
 var cache, defaultEndpointResolver;
 var init_endpointResolver = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/endpointResolver.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/endpoint/endpointResolver.js"() {
     init_client3();
     init_endpoints();
     init_bdd();
@@ -74576,10 +71269,10 @@ var init_endpointResolver = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/SSOOIDCServiceException.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/SSOOIDCServiceException.js
 var SSOOIDCServiceException;
 var init_SSOOIDCServiceException = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/SSOOIDCServiceException.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/SSOOIDCServiceException.js"() {
     init_client2();
     SSOOIDCServiceException = class _SSOOIDCServiceException extends ServiceException {
       static shapeId = "smithy.ts.sdk.synthetic.com.amazonaws.ssooidc#SSOOIDCServiceException";
@@ -74591,10 +71284,10 @@ var init_SSOOIDCServiceException = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/errors.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/errors.js
 var AccessDeniedException, AuthorizationPendingException, ExpiredTokenException, InternalServerException, InvalidClientException, InvalidGrantException, InvalidRequestException, InvalidScopeException, SlowDownException, UnauthorizedClientException, UnsupportedGrantTypeException;
 var init_errors = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/errors.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/errors.js"() {
     init_SSOOIDCServiceException();
     AccessDeniedException = class _AccessDeniedException extends SSOOIDCServiceException {
       static shapeId = "com.amazonaws.ssooidc#AccessDeniedException";
@@ -74790,10 +71483,10 @@ var init_errors = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/schemas/schemas_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/schemas/schemas_0.js
 var _ADE, _APE, _AT, _CS, _CT, _CTR, _CTRr, _CV, _ETE, _ICE, _IGE, _IRE, _ISE, _ISEn, _IT, _RT, _SDE, _UCE, _UGTE, _aT, _c, _cI, _cS, _cV, _co, _dC, _e, _eI, _ed, _gT, _h, _hE, _iT, _r, _rT, _rU, _s, _sc, _se, _tT, n0, _s_registry, SSOOIDCServiceException$, n0_registry, AccessDeniedException$, AuthorizationPendingException$, ExpiredTokenException$, InternalServerException$, InvalidClientException$, InvalidGrantException$, InvalidRequestException$, InvalidScopeException$, SlowDownException$, UnauthorizedClientException$, UnsupportedGrantTypeException$, errorTypeRegistries, AccessToken, ClientSecret, CodeVerifier, IdToken, RefreshToken, CreateTokenRequest$, CreateTokenResponse$, Scopes, CreateToken$;
 var init_schemas_0 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/schemas/schemas_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/schemas/schemas_0.js"() {
     init_schema();
     init_errors();
     init_SSOOIDCServiceException();
@@ -74979,10 +71672,10 @@ var init_schemas_0 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.shared.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.shared.js
 var getRuntimeConfig;
 var init_runtimeConfig_shared = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.shared.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.shared.js"() {
     init_httpAuthSchemes2();
     init_protocols2();
     init_dist_es();
@@ -75032,10 +71725,10 @@ var init_runtimeConfig_shared = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.js
 var import_node_http_handler, getRuntimeConfig2;
 var init_runtimeConfig = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeConfig.js"() {
     init_package();
     init_client3();
     init_httpAuthSchemes2();
@@ -75080,10 +71773,10 @@ var init_runtimeConfig = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthExtensionConfiguration.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthExtensionConfiguration.js
 var getHttpAuthExtensionConfiguration, resolveHttpAuthRuntimeConfig;
 var init_httpAuthExtensionConfiguration = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/auth/httpAuthExtensionConfiguration.js"() {
     getHttpAuthExtensionConfiguration = (runtimeConfig) => {
       const _httpAuthSchemes = runtimeConfig.httpAuthSchemes;
       let _httpAuthSchemeProvider = runtimeConfig.httpAuthSchemeProvider;
@@ -75124,10 +71817,10 @@ var init_httpAuthExtensionConfiguration = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeExtensions.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeExtensions.js
 var resolveRuntimeExtensions;
 var init_runtimeExtensions = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeExtensions.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/runtimeExtensions.js"() {
     init_client3();
     init_client2();
     init_protocols();
@@ -75140,10 +71833,10 @@ var init_runtimeExtensions = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDCClient.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDCClient.js
 var SSOOIDCClient;
 var init_SSOOIDCClient = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDCClient.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDCClient.js"() {
     init_client3();
     init_dist_es();
     init_client2();
@@ -75193,10 +71886,10 @@ var init_SSOOIDCClient = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commandBuilder.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commandBuilder.js
 var command, _ep0, _mw0;
 var init_commandBuilder = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commandBuilder.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commandBuilder.js"() {
     init_client2();
     init_endpoints();
     init_EndpointParameters();
@@ -75206,10 +71899,10 @@ var init_commandBuilder = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/CreateTokenCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/CreateTokenCommand.js
 var CreateTokenCommand;
 var init_CreateTokenCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/CreateTokenCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/CreateTokenCommand.js"() {
     init_commandBuilder();
     init_schemas_0();
     CreateTokenCommand = class extends command(_ep0, _mw0, "CreateToken", CreateToken$) {
@@ -75217,10 +71910,10 @@ var init_CreateTokenCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDC.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDC.js
 var commands, SSOOIDC;
 var init_SSOOIDC = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDC.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/SSOOIDC.js"() {
     init_client2();
     init_CreateTokenCommand();
     init_SSOOIDCClient();
@@ -75233,17 +71926,17 @@ var init_SSOOIDC = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/index.js
 var init_commands = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/commands/index.js"() {
     init_CreateTokenCommand();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/enums.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/enums.js
 var AccessDeniedExceptionReason, InvalidRequestExceptionReason;
 var init_enums = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/enums.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/enums.js"() {
     AccessDeniedExceptionReason = {
       KMS_ACCESS_DENIED: "KMS_AccessDeniedException"
     };
@@ -75256,13 +71949,13 @@ var init_enums = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/models_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/models_0.js
 var init_models_0 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/models_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/models/models_0.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/index.js
 var sso_oidc_exports = {};
 __export(sso_oidc_exports, {
   $Command: () => Command2,
@@ -75302,7 +71995,7 @@ __export(sso_oidc_exports, {
   errorTypeRegistries: () => errorTypeRegistries
 });
 var init_sso_oidc = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso-oidc/index.js"() {
     init_SSOOIDCClient();
     init_SSOOIDC();
     init_commands();
@@ -75315,9 +72008,9 @@ var init_sso_oidc = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+token-providers@3.1166.0/node_modules/@aws-sdk/token-providers/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+token-providers@3.1177.0/node_modules/@aws-sdk/token-providers/dist-cjs/index.js
 var require_dist_cjs8 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+token-providers@3.1166.0/node_modules/@aws-sdk/token-providers/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+token-providers@3.1177.0/node_modules/@aws-sdk/token-providers/dist-cjs/index.js"(exports2) {
     var { setTokenFeature: setTokenFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { getBearerTokenEnvKey: getBearerTokenEnvKey2 } = (init_httpAuthSchemes2(), __toCommonJS(httpAuthSchemes_exports));
     var { TokenProviderError: TokenProviderError2, getSSOTokenFilepath: getSSOTokenFilepath2, parseKnownFiles: parseKnownFiles2, getProfileName: getProfileName2, loadSsoSessionData: loadSsoSessionData2, getSSOTokenFromFile: getSSOTokenFromFile2, memoize: memoize2, chain: chain2 } = (init_config2(), __toCommonJS(config_exports));
@@ -75481,7 +72174,7 @@ var require_dist_cjs8 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthSchemeProvider.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthSchemeProvider.js
 function createAwsAuthSigv4HttpAuthOption2(authParameters) {
   return {
     schemeId: "aws.auth#sigv4",
@@ -75504,7 +72197,7 @@ function createSmithyApiNoAuthHttpAuthOption2(authParameters) {
 }
 var defaultSSOHttpAuthSchemeParametersProvider, defaultSSOHttpAuthSchemeProvider, resolveHttpAuthSchemeConfig2;
 var init_httpAuthSchemeProvider2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthSchemeProvider.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthSchemeProvider.js"() {
     init_httpAuthSchemes2();
     init_client2();
     defaultSSOHttpAuthSchemeParametersProvider = async (config, context, input) => {
@@ -75539,10 +72232,10 @@ var init_httpAuthSchemeProvider2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/EndpointParameters.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/EndpointParameters.js
 var resolveClientEndpointParameters2, commonParams2;
 var init_EndpointParameters2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/EndpointParameters.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/EndpointParameters.js"() {
     resolveClientEndpointParameters2 = (options) => {
       return Object.assign(options, {
         useDualstackEndpoint: options.useDualstackEndpoint ?? false,
@@ -75559,10 +72252,10 @@ var init_EndpointParameters2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/bdd.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/bdd.js
 var k2, a2, b2, c2, d2, e2, f2, g2, h2, i2, j2, _data2, root2, r2, nodes2, bdd2;
 var init_bdd2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/bdd.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/bdd.js"() {
     init_endpoints();
     k2 = "ref";
     a2 = -1;
@@ -75652,10 +72345,10 @@ var init_bdd2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/endpointResolver.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/endpointResolver.js
 var cache2, defaultEndpointResolver2;
 var init_endpointResolver2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/endpointResolver.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/endpoint/endpointResolver.js"() {
     init_client3();
     init_endpoints();
     init_bdd2();
@@ -75673,10 +72366,10 @@ var init_endpointResolver2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/SSOServiceException.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/SSOServiceException.js
 var SSOServiceException;
 var init_SSOServiceException = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/SSOServiceException.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/SSOServiceException.js"() {
     init_client2();
     SSOServiceException = class _SSOServiceException extends ServiceException {
       static shapeId = "smithy.ts.sdk.synthetic.com.amazonaws.sso#SSOServiceException";
@@ -75688,10 +72381,10 @@ var init_SSOServiceException = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/errors.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/errors.js
 var InvalidRequestException2, ResourceNotFoundException, TooManyRequestsException, UnauthorizedException;
 var init_errors2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/errors.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/errors.js"() {
     init_SSOServiceException();
     InvalidRequestException2 = class _InvalidRequestException extends SSOServiceException {
       static shapeId = "com.amazonaws.sso#InvalidRequestException";
@@ -75748,10 +72441,10 @@ var init_errors2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/schemas/schemas_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/schemas/schemas_0.js
 var _ATT, _GRC, _GRCR, _GRCRe, _IRE2, _RC, _RNFE, _SAKT, _STT, _TMRE, _UE, _aI, _aKI, _aT2, _ai, _c2, _e2, _ex, _h2, _hE2, _hH, _hQ, _m, _rC, _rN, _rn, _s2, _sAK, _sT, _xasbt, n02, _s_registry2, SSOServiceException$, n0_registry2, InvalidRequestException$2, ResourceNotFoundException$, TooManyRequestsException$, UnauthorizedException$, errorTypeRegistries2, AccessTokenType, SecretAccessKeyType, SessionTokenType, GetRoleCredentialsRequest$, GetRoleCredentialsResponse$, RoleCredentials$, GetRoleCredentials$;
 var init_schemas_02 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/schemas/schemas_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/schemas/schemas_0.js"() {
     init_schema();
     init_errors2();
     init_SSOServiceException();
@@ -75869,10 +72562,10 @@ var init_schemas_02 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.shared.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.shared.js
 var getRuntimeConfig3;
 var init_runtimeConfig_shared2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.shared.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.shared.js"() {
     init_httpAuthSchemes2();
     init_protocols2();
     init_dist_es();
@@ -75922,10 +72615,10 @@ var init_runtimeConfig_shared2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.js
 var import_node_http_handler2, getRuntimeConfig4;
 var init_runtimeConfig2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeConfig.js"() {
     init_package();
     init_client3();
     init_httpAuthSchemes2();
@@ -75970,10 +72663,10 @@ var init_runtimeConfig2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthExtensionConfiguration.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthExtensionConfiguration.js
 var getHttpAuthExtensionConfiguration2, resolveHttpAuthRuntimeConfig2;
 var init_httpAuthExtensionConfiguration2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/auth/httpAuthExtensionConfiguration.js"() {
     getHttpAuthExtensionConfiguration2 = (runtimeConfig) => {
       const _httpAuthSchemes = runtimeConfig.httpAuthSchemes;
       let _httpAuthSchemeProvider = runtimeConfig.httpAuthSchemeProvider;
@@ -76014,10 +72707,10 @@ var init_httpAuthExtensionConfiguration2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeExtensions.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeExtensions.js
 var resolveRuntimeExtensions2;
 var init_runtimeExtensions2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeExtensions.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/runtimeExtensions.js"() {
     init_client3();
     init_client2();
     init_protocols();
@@ -76030,10 +72723,10 @@ var init_runtimeExtensions2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSOClient.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSOClient.js
 var SSOClient;
 var init_SSOClient = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSOClient.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSOClient.js"() {
     init_client3();
     init_dist_es();
     init_client2();
@@ -76083,10 +72776,10 @@ var init_SSOClient = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commandBuilder.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commandBuilder.js
 var command2, _ep02, _mw02;
 var init_commandBuilder2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commandBuilder.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commandBuilder.js"() {
     init_client2();
     init_endpoints();
     init_EndpointParameters2();
@@ -76096,10 +72789,10 @@ var init_commandBuilder2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/GetRoleCredentialsCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/GetRoleCredentialsCommand.js
 var GetRoleCredentialsCommand;
 var init_GetRoleCredentialsCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/GetRoleCredentialsCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/GetRoleCredentialsCommand.js"() {
     init_commandBuilder2();
     init_schemas_02();
     GetRoleCredentialsCommand = class extends command2(_ep02, _mw02, "GetRoleCredentials", GetRoleCredentials$) {
@@ -76107,10 +72800,10 @@ var init_GetRoleCredentialsCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSO.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSO.js
 var commands2, SSO;
 var init_SSO = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSO.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/SSO.js"() {
     init_client2();
     init_GetRoleCredentialsCommand();
     init_SSOClient();
@@ -76123,20 +72816,20 @@ var init_SSO = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/index.js
 var init_commands2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/commands/index.js"() {
     init_GetRoleCredentialsCommand();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/models_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/models_0.js
 var init_models_02 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/models_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/models/models_0.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/index.js
 var sso_exports = {};
 __export(sso_exports, {
   $Command: () => Command2,
@@ -76161,7 +72854,7 @@ __export(sso_exports, {
   errorTypeRegistries: () => errorTypeRegistries2
 });
 var init_sso = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sso/index.js"() {
     init_SSOClient();
     init_SSO();
     init_commands2();
@@ -76173,18 +72866,18 @@ var init_sso = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.28/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/loadSso-BGYXHf8s.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.30/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/loadSso-BGYXHf8s.js
 var require_loadSso_BGYXHf8s = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.28/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/loadSso-BGYXHf8s.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.30/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/loadSso-BGYXHf8s.js"(exports2) {
     var { GetRoleCredentialsCommand: GetRoleCredentialsCommand2, SSOClient: SSOClient2 } = (init_sso(), __toCommonJS(sso_exports));
     exports2.GetRoleCredentialsCommand = GetRoleCredentialsCommand2;
     exports2.SSOClient = SSOClient2;
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.28/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.30/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/index.js
 var require_dist_cjs9 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.28/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-sso@3.973.30/node_modules/@aws-sdk/credential-provider-sso/dist-cjs/index.js"(exports2) {
     var { CredentialsProviderError: CredentialsProviderError2, getSSOTokenFromFile: getSSOTokenFromFile2, getProfileName: getProfileName2, parseKnownFiles: parseKnownFiles2, loadSsoSessionData: loadSsoSessionData2 } = (init_config2(), __toCommonJS(config_exports));
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { fromSso } = require_dist_cjs8();
@@ -76493,10 +73186,10 @@ var require_dist_cjs10 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/bdd.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/bdd.js
 var q, a3, b3, c3, d3, e3, f3, g3, h3, i3, j3, k3, l, m, n, o, p, _data3, root3, r3, nodes3, bdd3;
 var init_bdd3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/bdd.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/bdd.js"() {
     init_endpoints();
     q = "ref";
     a3 = -1;
@@ -76662,10 +73355,10 @@ var init_bdd3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/endpointResolver.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/endpointResolver.js
 var cache3, defaultEndpointResolver3;
 var init_endpointResolver3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/endpointResolver.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/endpointResolver.js"() {
     init_client3();
     init_endpoints();
     init_bdd3();
@@ -76683,7 +73376,7 @@ var init_endpointResolver3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthSchemeProvider.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthSchemeProvider.js
 function createAwsAuthSigv4HttpAuthOption3(authParameters) {
   return {
     schemeId: "aws.auth#sigv4",
@@ -76721,7 +73414,7 @@ function createSmithyApiNoAuthHttpAuthOption3(authParameters) {
 }
 var import_signature_v4_multi_region, createEndpointRuleSetHttpAuthSchemeParametersProvider, _defaultSTSHttpAuthSchemeParametersProvider, defaultSTSHttpAuthSchemeParametersProvider, createEndpointRuleSetHttpAuthSchemeProvider, _defaultSTSHttpAuthSchemeProvider, defaultSTSHttpAuthSchemeProvider, resolveHttpAuthSchemeConfig3;
 var init_httpAuthSchemeProvider3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthSchemeProvider.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthSchemeProvider.js"() {
     init_httpAuthSchemes2();
     import_signature_v4_multi_region = __toESM(require_dist_cjs10());
     init_client2();
@@ -76820,10 +73513,10 @@ var init_httpAuthSchemeProvider3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/EndpointParameters.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/EndpointParameters.js
 var resolveClientEndpointParameters3, commonParams3;
 var init_EndpointParameters3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/EndpointParameters.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/endpoint/EndpointParameters.js"() {
     resolveClientEndpointParameters3 = (options) => {
       return Object.assign(options, {
         useDualstackEndpoint: options.useDualstackEndpoint ?? false,
@@ -76842,10 +73535,10 @@ var init_EndpointParameters3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/STSServiceException.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/STSServiceException.js
 var STSServiceException;
 var init_STSServiceException = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/STSServiceException.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/STSServiceException.js"() {
     init_client2();
     STSServiceException = class _STSServiceException extends ServiceException {
       static shapeId = "smithy.ts.sdk.synthetic.com.amazonaws.sts#STSServiceException";
@@ -76857,10 +73550,10 @@ var init_STSServiceException = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js
-var ExpiredTokenException2, MalformedPolicyDocumentException, PackedPolicyTooLargeException, RegionDisabledException, IDPRejectedClaimException, InvalidIdentityTokenException, IDPCommunicationErrorException;
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js
+var ExpiredTokenException2, InvalidContextAssertionException, MalformedPolicyDocumentException, PackedPolicyTooLargeException, RegionDisabledException, IDPRejectedClaimException, InvalidIdentityTokenException, IDPCommunicationErrorException;
 var init_errors3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/errors.js"() {
     init_STSServiceException();
     ExpiredTokenException2 = class _ExpiredTokenException extends STSServiceException {
       static shapeId = "com.amazonaws.sts#ExpiredTokenException";
@@ -76873,6 +73566,19 @@ var init_errors3 = __esm({
           ...opts
         });
         Object.setPrototypeOf(this, _ExpiredTokenException.prototype);
+      }
+    };
+    InvalidContextAssertionException = class _InvalidContextAssertionException extends STSServiceException {
+      static shapeId = "com.amazonaws.sts#InvalidContextAssertionException";
+      name = "InvalidContextAssertionException";
+      $fault = "client";
+      constructor(opts) {
+        super({
+          name: "InvalidContextAssertionException",
+          $fault: "client",
+          ...opts
+        });
+        Object.setPrototypeOf(this, _InvalidContextAssertionException.prototype);
       }
     };
     MalformedPolicyDocumentException = class _MalformedPolicyDocumentException extends STSServiceException {
@@ -76957,10 +73663,10 @@ var init_errors3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js
-var _A, _AKI, _AR, _ARI, _ARR, _ARRs, _ARU, _ARWWI, _ARWWIR, _ARWWIRs, _Au, _C, _CA, _DS, _E, _EI, _ETE2, _IDPCEE, _IDPRCE, _IITE, _K, _MPDE, _MSTS, _P, _PA, _PAr, _PC, _PCLT, _PCr, _PDT, _PI, _PPS, _PPTLE, _Pr, _RA, _RDE, _RSN, _SAK, _SFWIT, _SI, _SN, _ST, _STS, _STU, _T, _TC, _TTK, _Ta, _V, _WIT, _a, _aKST, _aQE, _c3, _cTT, _e3, _hE3, _m2, _pDLT, _s3, _tLT, n03, _s_registry3, STSServiceException$, n0_registry3, ExpiredTokenException$2, IDPCommunicationErrorException$, IDPRejectedClaimException$, InvalidIdentityTokenException$, MalformedPolicyDocumentException$, PackedPolicyTooLargeException$, RegionDisabledException$, errorTypeRegistries3, accessKeySecretType, clientTokenType, AssumedRoleUser$, AssumeRoleRequest$, AssumeRoleResponse$, AssumeRoleWithWebIdentityRequest$, AssumeRoleWithWebIdentityResponse$, Credentials$, PolicyDescriptorType$, ProvidedContext$, Tag$, policyDescriptorListType, ProvidedContextsListType, tagKeyListType, tagListType, AssumeRole$, AssumeRoleWithWebIdentity$;
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js
+var _A, _AKI, _AR, _ARI, _ARR, _ARRs, _ARU, _ARWWI, _ARWWIR, _ARWWIRs, _Au, _C, _CA, _DS, _E, _EI, _ETE2, _FPA, _I, _ICAE, _IDPCEE, _IDPRCE, _IITE, _IP, _K, _MPDE, _MSTS, _OI, _P, _PA, _PAr, _PC, _PCLT, _PCr, _PDT, _PI, _PPS, _PPTLE, _Pr, _RA, _RDE, _RSN, _S, _SAK, _SFWIT, _SI, _SN, _ST, _STS, _STU, _STu, _T, _TC, _TCr, _TIPC, _TTK, _Ta, _V, _WIT, _a, _aKST, _aQE, _c3, _cTT, _e3, _hE3, _m2, _oIIT, _oIST, _oISTT, _pDLT, _s3, _tCIPMT, _tCVT, _tLT, n03, _s_registry3, STSServiceException$, n0_registry3, ExpiredTokenException$2, IDPCommunicationErrorException$, IDPRejectedClaimException$, InvalidContextAssertionException$, InvalidIdentityTokenException$, MalformedPolicyDocumentException$, PackedPolicyTooLargeException$, RegionDisabledException$, errorTypeRegistries3, accessKeySecretType, clientTokenType, originIdentityIssuerType, originIdentitySubjectType, originIdentitySubjectTypeType, transactionContextValueType, AssumedRoleUser$, AssumeRoleRequest$, AssumeRoleResponse$, AssumeRoleWithWebIdentityRequest$, AssumeRoleWithWebIdentityResponse$, Credentials$, OriginIdentity$, PolicyDescriptorType$, ProvidedContext$, Tag$, TransactionContext$, TrustedIdentityPropagationContext$, policyDescriptorListType, ProvidedContextsListType, tagKeyListType, tagListType, transactionContextIdentityProviderMapType, AssumeRole$, AssumeRoleWithWebIdentity$;
 var init_schemas_03 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/schemas/schemas_0.js"() {
     init_schema();
     init_errors3();
     init_STSServiceException();
@@ -76981,12 +73687,17 @@ var init_schemas_03 = __esm({
     _E = "Expiration";
     _EI = "ExternalId";
     _ETE2 = "ExpiredTokenException";
+    _FPA = "FederatedProviderArn";
+    _I = "Issuer";
+    _ICAE = "InvalidContextAssertionException";
     _IDPCEE = "IDPCommunicationErrorException";
     _IDPRCE = "IDPRejectedClaimException";
     _IITE = "InvalidIdentityTokenException";
+    _IP = "IdentityProvider";
     _K = "Key";
     _MPDE = "MalformedPolicyDocumentException";
     _MSTS = "MinimumSessionTokenSize";
+    _OI = "OriginIdentity";
     _P = "Policy";
     _PA = "PolicyArns";
     _PAr = "ProviderArn";
@@ -77001,6 +73712,7 @@ var init_schemas_03 = __esm({
     _RA = "RoleArn";
     _RDE = "RegionDisabledException";
     _RSN = "RoleSessionName";
+    _S = "Subject";
     _SAK = "SecretAccessKey";
     _SFWIT = "SubjectFromWebIdentityToken";
     _SI = "SourceIdentity";
@@ -77008,8 +73720,11 @@ var init_schemas_03 = __esm({
     _ST = "SessionToken";
     _STS = "SessionTokenSize";
     _STU = "SessionTokenUtilization";
+    _STu = "SubjectType";
     _T = "Tags";
     _TC = "TokenCode";
+    _TCr = "TransactionContext";
+    _TIPC = "TrustedIdentityPropagationContext";
     _TTK = "TransitiveTagKeys";
     _Ta = "Tag";
     _V = "Value";
@@ -77022,8 +73737,13 @@ var init_schemas_03 = __esm({
     _e3 = "error";
     _hE3 = "httpError";
     _m2 = "message";
+    _oIIT = "originIdentityIssuerType";
+    _oIST = "originIdentitySubjectType";
+    _oISTT = "originIdentitySubjectTypeType";
     _pDLT = "policyDescriptorListType";
     _s3 = "smithy.ts.sdk.synthetic.com.amazonaws.sts";
+    _tCIPMT = "transactionContextIdentityProviderMapType";
+    _tCVT = "transactionContextValueType";
     _tLT = "tagListType";
     n03 = "com.amazonaws.sts";
     _s_registry3 = new TypeRegistry(_s3);
@@ -77057,6 +73777,15 @@ var init_schemas_03 = __esm({
       [0]
     ];
     n0_registry3.registerError(IDPRejectedClaimException$, IDPRejectedClaimException);
+    InvalidContextAssertionException$ = [
+      -3,
+      n03,
+      _ICAE,
+      { [_aQE]: [`InvalidContextAssertion`, 400], [_e3]: _c3, [_hE3]: 400 },
+      [_m2],
+      [0]
+    ];
+    n0_registry3.registerError(InvalidContextAssertionException$, InvalidContextAssertionException);
     InvalidIdentityTokenException$ = [
       -3,
       n03,
@@ -77099,6 +73828,10 @@ var init_schemas_03 = __esm({
     ];
     accessKeySecretType = [0, n03, _aKST, 8, 0];
     clientTokenType = [0, n03, _cTT, 8, 0];
+    originIdentityIssuerType = [0, n03, _oIIT, 8, 0];
+    originIdentitySubjectType = [0, n03, _oIST, 8, 0];
+    originIdentitySubjectTypeType = [0, n03, _oISTT, 8, 0];
+    transactionContextValueType = [0, n03, _tCVT, 8, 0];
     AssumedRoleUser$ = [
       3,
       n03,
@@ -77139,8 +73872,8 @@ var init_schemas_03 = __esm({
       n03,
       _ARWWIRs,
       0,
-      [_C, _SFWIT, _ARU, _PPS, _Pr, _Au, _SI, _STU, _STS],
-      [[() => Credentials$, 0], 0, () => AssumedRoleUser$, 1, 0, 0, 0, 1, 1]
+      [_C, _SFWIT, _ARU, _PPS, _Pr, _Au, _SI, _STU, _STS, _TIPC],
+      [[() => Credentials$, 0], 0, () => AssumedRoleUser$, 1, 0, 0, 0, 1, 1, [() => TrustedIdentityPropagationContext$, 0]]
     ];
     Credentials$ = [
       3,
@@ -77150,6 +73883,14 @@ var init_schemas_03 = __esm({
       [_AKI, _SAK, _ST, _E],
       [0, [() => accessKeySecretType, 0], 0, 4],
       4
+    ];
+    OriginIdentity$ = [
+      3,
+      n03,
+      _OI,
+      0,
+      [_S, _STu, _I, _FPA],
+      [[() => originIdentitySubjectType, 0], [() => originIdentitySubjectTypeType, 0], [() => originIdentityIssuerType, 0], 0]
     ];
     PolicyDescriptorType$ = [
       3,
@@ -77176,6 +73917,22 @@ var init_schemas_03 = __esm({
       [0, 0],
       2
     ];
+    TransactionContext$ = [
+      3,
+      n03,
+      _TCr,
+      0,
+      [_IP],
+      [[() => transactionContextIdentityProviderMapType, 0]]
+    ];
+    TrustedIdentityPropagationContext$ = [
+      3,
+      n03,
+      _TIPC,
+      8,
+      [_OI, _TCr],
+      [[() => OriginIdentity$, 0], [() => TransactionContext$, 0]]
+    ];
     policyDescriptorListType = [
       1,
       n03,
@@ -77198,6 +73955,20 @@ var init_schemas_03 = __esm({
       0,
       () => Tag$
     ];
+    transactionContextIdentityProviderMapType = [
+      2,
+      n03,
+      _tCIPMT,
+      0,
+      [
+        0,
+        0
+      ],
+      [
+        () => transactionContextValueType,
+        0
+      ]
+    ];
     AssumeRole$ = [
       9,
       n03,
@@ -77217,10 +73988,10 @@ var init_schemas_03 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.shared.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.shared.js
 var import_signature_v4_multi_region2, getRuntimeConfig5;
 var init_runtimeConfig_shared3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.shared.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.shared.js"() {
     init_httpAuthSchemes2();
     init_protocols2();
     import_signature_v4_multi_region2 = __toESM(require_dist_cjs10());
@@ -77278,10 +74049,10 @@ var init_runtimeConfig_shared3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.js
 var import_node_http_handler3, getRuntimeConfig6;
 var init_runtimeConfig3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeConfig.js"() {
     init_package();
     init_client3();
     init_httpAuthSchemes2();
@@ -77345,10 +74116,10 @@ var init_runtimeConfig3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthExtensionConfiguration.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthExtensionConfiguration.js
 var getHttpAuthExtensionConfiguration3, resolveHttpAuthRuntimeConfig3;
 var init_httpAuthExtensionConfiguration3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/auth/httpAuthExtensionConfiguration.js"() {
     getHttpAuthExtensionConfiguration3 = (runtimeConfig) => {
       const _httpAuthSchemes = runtimeConfig.httpAuthSchemes;
       let _httpAuthSchemeProvider = runtimeConfig.httpAuthSchemeProvider;
@@ -77389,10 +74160,10 @@ var init_httpAuthExtensionConfiguration3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeExtensions.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeExtensions.js
 var resolveRuntimeExtensions3;
 var init_runtimeExtensions3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeExtensions.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/runtimeExtensions.js"() {
     init_client3();
     init_client2();
     init_protocols();
@@ -77405,10 +74176,10 @@ var init_runtimeExtensions3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STSClient.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STSClient.js
 var STSClient;
 var init_STSClient = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STSClient.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STSClient.js"() {
     init_client3();
     init_dist_es();
     init_client2();
@@ -77459,10 +74230,10 @@ var init_STSClient = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commandBuilder.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commandBuilder.js
 var command3, _ep03, _mw03;
 var init_commandBuilder3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commandBuilder.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commandBuilder.js"() {
     init_client2();
     init_endpoints();
     init_EndpointParameters3();
@@ -77472,10 +74243,10 @@ var init_commandBuilder3 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleCommand.js
 var AssumeRoleCommand;
 var init_AssumeRoleCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleCommand.js"() {
     init_commandBuilder3();
     init_schemas_03();
     AssumeRoleCommand = class extends command3(_ep03, _mw03, "AssumeRole", AssumeRole$) {
@@ -77483,10 +74254,10 @@ var init_AssumeRoleCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.js
 var AssumeRoleWithWebIdentityCommand;
 var init_AssumeRoleWithWebIdentityCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/AssumeRoleWithWebIdentityCommand.js"() {
     init_commandBuilder3();
     init_schemas_03();
     AssumeRoleWithWebIdentityCommand = class extends command3(_ep03, _mw03, "AssumeRoleWithWebIdentity", AssumeRoleWithWebIdentity$) {
@@ -77494,10 +74265,10 @@ var init_AssumeRoleWithWebIdentityCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STS.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STS.js
 var commands3, STS;
 var init_STS = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STS.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/STS.js"() {
     init_client2();
     init_AssumeRoleCommand();
     init_AssumeRoleWithWebIdentityCommand();
@@ -77512,24 +74283,24 @@ var init_STS = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/index.js
 var init_commands3 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/commands/index.js"() {
     init_AssumeRoleCommand();
     init_AssumeRoleWithWebIdentityCommand();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/models_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/models_0.js
 var init_models_03 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/models_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/models/models_0.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultStsRoleAssumers.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultStsRoleAssumers.js
 var getAccountIdFromAssumedRoleUser, resolveRegion, getDefaultRoleAssumer, getDefaultRoleAssumerWithWebIdentity, isH2;
 var init_defaultStsRoleAssumers = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultStsRoleAssumers.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultStsRoleAssumers.js"() {
     init_client3();
     init_AssumeRoleCommand();
     init_AssumeRoleWithWebIdentityCommand();
@@ -77634,10 +74405,10 @@ var init_defaultStsRoleAssumers = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultRoleAssumers.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultRoleAssumers.js
 var getCustomizableStsClientCtor, getDefaultRoleAssumer2, getDefaultRoleAssumerWithWebIdentity2, decorateDefaultCredentialProvider;
 var init_defaultRoleAssumers = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultRoleAssumers.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/defaultRoleAssumers.js"() {
     init_defaultStsRoleAssumers();
     init_STSClient();
     getCustomizableStsClientCtor = (baseCtor, customizations) => {
@@ -77663,7 +74434,7 @@ var init_defaultRoleAssumers = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/index.js
 var sts_exports = {};
 __export(sts_exports, {
   $Command: () => Command2,
@@ -77683,10 +74454,13 @@ __export(sts_exports, {
   IDPCommunicationErrorException$: () => IDPCommunicationErrorException$,
   IDPRejectedClaimException: () => IDPRejectedClaimException,
   IDPRejectedClaimException$: () => IDPRejectedClaimException$,
+  InvalidContextAssertionException: () => InvalidContextAssertionException,
+  InvalidContextAssertionException$: () => InvalidContextAssertionException$,
   InvalidIdentityTokenException: () => InvalidIdentityTokenException,
   InvalidIdentityTokenException$: () => InvalidIdentityTokenException$,
   MalformedPolicyDocumentException: () => MalformedPolicyDocumentException,
   MalformedPolicyDocumentException$: () => MalformedPolicyDocumentException$,
+  OriginIdentity$: () => OriginIdentity$,
   PackedPolicyTooLargeException: () => PackedPolicyTooLargeException,
   PackedPolicyTooLargeException$: () => PackedPolicyTooLargeException$,
   PolicyDescriptorType$: () => PolicyDescriptorType$,
@@ -77698,6 +74472,8 @@ __export(sts_exports, {
   STSServiceException: () => STSServiceException,
   STSServiceException$: () => STSServiceException$,
   Tag$: () => Tag$,
+  TransactionContext$: () => TransactionContext$,
+  TrustedIdentityPropagationContext$: () => TrustedIdentityPropagationContext$,
   __Client: () => Client,
   decorateDefaultCredentialProvider: () => decorateDefaultCredentialProvider,
   errorTypeRegistries: () => errorTypeRegistries3,
@@ -77705,7 +74481,7 @@ __export(sts_exports, {
   getDefaultRoleAssumerWithWebIdentity: () => getDefaultRoleAssumerWithWebIdentity2
 });
 var init_sts = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/sts/index.js"() {
     init_STSClient();
     init_STS();
     init_commands3();
@@ -77718,7 +74494,7 @@ var init_sts = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthSchemeProvider.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthSchemeProvider.js
 function createAwsAuthSigv4HttpAuthOption4(authParameters) {
   return {
     schemeId: "aws.auth#sigv4",
@@ -77741,7 +74517,7 @@ function createSmithyApiNoAuthHttpAuthOption4(authParameters) {
 }
 var defaultSigninHttpAuthSchemeParametersProvider, defaultSigninHttpAuthSchemeProvider, resolveHttpAuthSchemeConfig4;
 var init_httpAuthSchemeProvider4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthSchemeProvider.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthSchemeProvider.js"() {
     init_httpAuthSchemes2();
     init_client2();
     defaultSigninHttpAuthSchemeParametersProvider = async (config, context, input) => {
@@ -77776,10 +74552,10 @@ var init_httpAuthSchemeProvider4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/EndpointParameters.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/EndpointParameters.js
 var resolveClientEndpointParameters4, commonParams4;
 var init_EndpointParameters4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/EndpointParameters.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/EndpointParameters.js"() {
     resolveClientEndpointParameters4 = (options) => {
       return Object.assign(options, {
         useDualstackEndpoint: options.useDualstackEndpoint ?? false,
@@ -77796,10 +74572,10 @@ var init_EndpointParameters4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/bdd.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/bdd.js
 var s, a4, b4, c4, d4, e4, f4, g4, h4, i4, j4, k4, l2, m2, n2, o2, p2, q2, _data4, root4, r4, nodes4, bdd4;
 var init_bdd4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/bdd.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/bdd.js"() {
     init_endpoints();
     s = "ref";
     a4 = -1;
@@ -77999,10 +74775,10 @@ var init_bdd4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/endpointResolver.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/endpointResolver.js
 var cache4, defaultEndpointResolver4;
 var init_endpointResolver4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/endpointResolver.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/endpoint/endpointResolver.js"() {
     init_client3();
     init_endpoints();
     init_bdd4();
@@ -78020,10 +74796,10 @@ var init_endpointResolver4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/SigninServiceException.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/SigninServiceException.js
 var SigninServiceException;
 var init_SigninServiceException = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/SigninServiceException.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/SigninServiceException.js"() {
     init_client2();
     SigninServiceException = class _SigninServiceException extends ServiceException {
       static shapeId = "smithy.ts.sdk.synthetic.com.amazonaws.signin#SigninServiceException";
@@ -78035,10 +74811,10 @@ var init_SigninServiceException = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/errors.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/errors.js
 var AccessDeniedException2, InternalServerException2, TooManyRequestsError, ValidationException;
 var init_errors4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/errors.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/errors.js"() {
     init_SigninServiceException();
     AccessDeniedException2 = class _AccessDeniedException extends SigninServiceException {
       static shapeId = "com.amazonaws.signin#AccessDeniedException";
@@ -78103,10 +74879,10 @@ var init_errors4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/schemas/schemas_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/schemas/schemas_0.js
 var _ADE2, _AT2, _COAT, _COATR, _COATRB, _COATRBr, _COATRr, _COATWIAM, _COATWIAMR, _COATWIAMRr, _ISE2, _OAAT, _RT2, _TMRE2, _VE, _aKI2, _aT3, _at, _c4, _cI2, _cV2, _co2, _e4, _eI2, _ei, _gT2, _gt, _h3, _hE4, _iT2, _jN, _m3, _r2, _rT2, _rU2, _s4, _sAK2, _sT2, _se2, _tI, _tO, _tT2, _tt, n04, _s_registry4, SigninServiceException$, n0_registry4, AccessDeniedException$2, InternalServerException$2, TooManyRequestsError$, ValidationException$, errorTypeRegistries4, OAuthAccessToken, RefreshToken2, AccessToken$, CreateOAuth2TokenRequest$, CreateOAuth2TokenRequestBody$, CreateOAuth2TokenResponse$, CreateOAuth2TokenResponseBody$, CreateOAuth2TokenWithIAMRequest$, CreateOAuth2TokenWithIAMResponse$, CreateOAuth2Token$, CreateOAuth2TokenWithIAM$;
 var init_schemas_04 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/schemas/schemas_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/schemas/schemas_0.js"() {
     init_schema();
     init_errors4();
     init_SigninServiceException();
@@ -78286,10 +75062,10 @@ var init_schemas_04 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.shared.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.shared.js
 var getRuntimeConfig7;
 var init_runtimeConfig_shared4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.shared.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.shared.js"() {
     init_httpAuthSchemes2();
     init_protocols2();
     init_dist_es();
@@ -78339,10 +75115,10 @@ var init_runtimeConfig_shared4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.js
 var import_node_http_handler4, getRuntimeConfig8;
 var init_runtimeConfig4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeConfig.js"() {
     init_package();
     init_client3();
     init_httpAuthSchemes2();
@@ -78387,10 +75163,10 @@ var init_runtimeConfig4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthExtensionConfiguration.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthExtensionConfiguration.js
 var getHttpAuthExtensionConfiguration4, resolveHttpAuthRuntimeConfig4;
 var init_httpAuthExtensionConfiguration4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthExtensionConfiguration.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/auth/httpAuthExtensionConfiguration.js"() {
     getHttpAuthExtensionConfiguration4 = (runtimeConfig) => {
       const _httpAuthSchemes = runtimeConfig.httpAuthSchemes;
       let _httpAuthSchemeProvider = runtimeConfig.httpAuthSchemeProvider;
@@ -78431,10 +75207,10 @@ var init_httpAuthExtensionConfiguration4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeExtensions.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeExtensions.js
 var resolveRuntimeExtensions4;
 var init_runtimeExtensions4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeExtensions.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/runtimeExtensions.js"() {
     init_client3();
     init_client2();
     init_protocols();
@@ -78447,10 +75223,10 @@ var init_runtimeExtensions4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/SigninClient.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/SigninClient.js
 var SigninClient;
 var init_SigninClient = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/SigninClient.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/SigninClient.js"() {
     init_client3();
     init_dist_es();
     init_client2();
@@ -78500,10 +75276,10 @@ var init_SigninClient = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commandBuilder.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commandBuilder.js
 var command4, _ep04, _ep1, _mw04;
 var init_commandBuilder4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commandBuilder.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commandBuilder.js"() {
     init_client2();
     init_endpoints();
     init_EndpointParameters4();
@@ -78518,10 +75294,10 @@ var init_commandBuilder4 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenCommand.js
 var CreateOAuth2TokenCommand;
 var init_CreateOAuth2TokenCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenCommand.js"() {
     init_commandBuilder4();
     init_schemas_04();
     CreateOAuth2TokenCommand = class extends command4(_ep04, _mw04, "CreateOAuth2Token", CreateOAuth2Token$) {
@@ -78529,10 +75305,10 @@ var init_CreateOAuth2TokenCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenWithIAMCommand.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenWithIAMCommand.js
 var CreateOAuth2TokenWithIAMCommand;
 var init_CreateOAuth2TokenWithIAMCommand = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenWithIAMCommand.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/CreateOAuth2TokenWithIAMCommand.js"() {
     init_commandBuilder4();
     init_schemas_04();
     CreateOAuth2TokenWithIAMCommand = class extends command4(_ep1, _mw04, "CreateOAuth2TokenWithIAM", CreateOAuth2TokenWithIAM$) {
@@ -78540,10 +75316,10 @@ var init_CreateOAuth2TokenWithIAMCommand = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/Signin.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/Signin.js
 var commands4, Signin;
 var init_Signin = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/Signin.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/Signin.js"() {
     init_client2();
     init_CreateOAuth2TokenCommand();
     init_CreateOAuth2TokenWithIAMCommand();
@@ -78558,23 +75334,24 @@ var init_Signin = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/index.js
 var init_commands4 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/commands/index.js"() {
     init_CreateOAuth2TokenCommand();
     init_CreateOAuth2TokenWithIAMCommand();
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/enums.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/enums.js
 var OAuth2ErrorCode;
 var init_enums2 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/enums.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/enums.js"() {
     OAuth2ErrorCode = {
       AUTHCODE_EXPIRED: "AUTHCODE_EXPIRED",
       CONFLICT: "CONFLICT",
       INSUFFICIENT_PERMISSIONS: "INSUFFICIENT_PERMISSIONS",
       INVALID_REQUEST: "INVALID_REQUEST",
+      OAUTH_INVALID_CLIENT: "invalid_client",
       OAUTH_INVALID_GRANT: "invalid_grant",
       OAUTH_INVALID_REQUEST: "invalid_request",
       OAUTH_INVALID_SCOPE: "invalid_scope",
@@ -78591,13 +75368,13 @@ var init_enums2 = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/models_0.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/models_0.js
 var init_models_04 = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/models_0.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/models/models_0.js"() {
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/index.js
+// node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/index.js
 var signin_exports = {};
 __export(signin_exports, {
   $Command: () => Command2,
@@ -78629,7 +75406,7 @@ __export(signin_exports, {
   errorTypeRegistries: () => errorTypeRegistries4
 });
 var init_signin = __esm({
-  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.3/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/index.js"() {
+  "node_modules/.pnpm/@aws-sdk+nested-clients@3.998.5/node_modules/@aws-sdk/nested-clients/dist-es/submodules/signin/index.js"() {
     init_SigninClient();
     init_Signin();
     init_commands4();
@@ -78642,9 +75419,9 @@ var init_signin = __esm({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-login@3.972.92/node_modules/@aws-sdk/credential-provider-login/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-login@3.972.94/node_modules/@aws-sdk/credential-provider-login/dist-cjs/index.js
 var require_dist_cjs11 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-login@3.972.92/node_modules/@aws-sdk/credential-provider-login/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-login@3.972.94/node_modules/@aws-sdk/credential-provider-login/dist-cjs/index.js"(exports2) {
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { CredentialsProviderError: CredentialsProviderError2, parseKnownFiles: parseKnownFiles2, getProfileName: getProfileName2 } = (init_config2(), __toCommonJS(config_exports));
     var { HttpRequest: HttpRequest2 } = (init_protocols(), __toCommonJS(protocols_exports));
@@ -78929,9 +75706,9 @@ var require_dist_cjs11 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-process@3.972.84/node_modules/@aws-sdk/credential-provider-process/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-process@3.972.86/node_modules/@aws-sdk/credential-provider-process/dist-cjs/index.js
 var require_dist_cjs12 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-process@3.972.84/node_modules/@aws-sdk/credential-provider-process/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-process@3.972.86/node_modules/@aws-sdk/credential-provider-process/dist-cjs/index.js"(exports2) {
     var { externalDataInterceptor: externalDataInterceptor2, CredentialsProviderError: CredentialsProviderError2, parseKnownFiles: parseKnownFiles2, getProfileName: getProfileName2 } = (init_config2(), __toCommonJS(config_exports));
     var { exec } = require("node:child_process");
     var { promisify } = require("node:util");
@@ -79003,9 +75780,9 @@ var require_dist_cjs12 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-web-identity@3.972.90/node_modules/@aws-sdk/credential-provider-web-identity/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-web-identity@3.972.92/node_modules/@aws-sdk/credential-provider-web-identity/dist-cjs/index.js
 var require_dist_cjs13 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-web-identity@3.972.90/node_modules/@aws-sdk/credential-provider-web-identity/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-web-identity@3.972.92/node_modules/@aws-sdk/credential-provider-web-identity/dist-cjs/index.js"(exports2) {
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var { CredentialsProviderError: CredentialsProviderError2, externalDataInterceptor: externalDataInterceptor2 } = (init_config2(), __toCommonJS(config_exports));
     var { readFileSync } = require("node:fs");
@@ -79063,9 +75840,9 @@ var require_dist_cjs13 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-ini@3.973.30/node_modules/@aws-sdk/credential-provider-ini/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-ini@3.973.32/node_modules/@aws-sdk/credential-provider-ini/dist-cjs/index.js
 var require_dist_cjs14 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-ini@3.973.30/node_modules/@aws-sdk/credential-provider-ini/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-ini@3.973.32/node_modules/@aws-sdk/credential-provider-ini/dist-cjs/index.js"(exports2) {
     var { CredentialsProviderError: CredentialsProviderError2, chain: chain2, getProfileName: getProfileName2, parseKnownFiles: parseKnownFiles2 } = (init_config2(), __toCommonJS(config_exports));
     var { setCredentialFeature: setCredentialFeature2 } = (init_client3(), __toCommonJS(client_exports2));
     var resolveCredentialSource = (credentialSource, profileName, logger2) => {
@@ -79260,9 +76037,9 @@ var require_dist_cjs14 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+credential-provider-node@3.972.97/node_modules/@aws-sdk/credential-provider-node/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+credential-provider-node@3.972.99/node_modules/@aws-sdk/credential-provider-node/dist-cjs/index.js
 var require_dist_cjs15 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+credential-provider-node@3.972.97/node_modules/@aws-sdk/credential-provider-node/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+credential-provider-node@3.972.99/node_modules/@aws-sdk/credential-provider-node/dist-cjs/index.js"(exports2) {
     var { ENV_KEY, ENV_SECRET, fromEnv: fromEnv2 } = require_dist_cjs3();
     var { chain: chain2, CredentialsProviderError: CredentialsProviderError2, ENV_PROFILE: ENV_PROFILE2 } = (init_config2(), __toCommonJS(config_exports));
     var ENV_IMDS_DISABLED2 = "AWS_EC2_METADATA_DISABLED";
@@ -79416,9 +76193,9 @@ var require_dist_cjs15 = __commonJS({
   }
 });
 
-// node_modules/.pnpm/@aws-sdk+client-translate@3.1173.0/node_modules/@aws-sdk/client-translate/dist-cjs/index.js
+// node_modules/.pnpm/@aws-sdk+client-translate@3.1179.0/node_modules/@aws-sdk/client-translate/dist-cjs/index.js
 var require_dist_cjs16 = __commonJS({
-  "node_modules/.pnpm/@aws-sdk+client-translate@3.1173.0/node_modules/@aws-sdk/client-translate/dist-cjs/index.js"(exports2) {
+  "node_modules/.pnpm/@aws-sdk+client-translate@3.1179.0/node_modules/@aws-sdk/client-translate/dist-cjs/index.js"(exports2) {
     var { awsEndpointFunctions: awsEndpointFunctions2, emitWarningIfUnsupportedVersion: emitWarningIfUnsupportedVersion$1, createDefaultUserAgentProvider: createDefaultUserAgentProvider2, getDefaultSocketTimeout: getDefaultSocketTimeout2, NODE_APP_ID_CONFIG_OPTIONS: NODE_APP_ID_CONFIG_OPTIONS2, getAwsRegionExtensionConfiguration: getAwsRegionExtensionConfiguration2, resolveAwsRegionExtensionConfiguration: resolveAwsRegionExtensionConfiguration2, resolveUserAgentConfig: resolveUserAgentConfig2, resolveHostHeaderConfig: resolveHostHeaderConfig2, getUserAgentPlugin: getUserAgentPlugin2, getHostHeaderPlugin: getHostHeaderPlugin2, getLoggerPlugin: getLoggerPlugin2, getRecursionDetectionPlugin: getRecursionDetectionPlugin2 } = (init_client3(), __toCommonJS(client_exports2));
     var { getHttpAuthSchemeEndpointRuleSetPlugin: getHttpAuthSchemeEndpointRuleSetPlugin2, DefaultIdentityProviderConfig: DefaultIdentityProviderConfig2, getHttpSigningPlugin: getHttpSigningPlugin2, createPaginator: createPaginator2 } = (init_dist_es(), __toCommonJS(dist_es_exports));
     var { normalizeProvider: normalizeProvider3, getSmithyContext: getSmithyContext2, ServiceException: ServiceException2, NoOpLogger: NoOpLogger2, emitWarningIfUnsupportedVersion: emitWarningIfUnsupportedVersion3, loadConfigsForDefaultMode: loadConfigsForDefaultMode2, getDefaultExtensionConfiguration: getDefaultExtensionConfiguration2, resolveDefaultRuntimeConfig: resolveDefaultRuntimeConfig2, Client: Client2, makeBuilder: makeBuilder2, createAggregatedClient: createAggregatedClient2 } = (init_client2(), __toCommonJS(client_exports));
@@ -79487,7 +76264,7 @@ var require_dist_cjs16 = __commonJS({
       Region: { type: "builtInParams", name: "region" },
       UseDualStack: { type: "builtInParams", name: "useDualstackEndpoint" }
     };
-    var version = "3.1172.0";
+    var version = "3.1178.0";
     var packageInfo = {
       version
     };
@@ -79869,7 +76646,7 @@ var require_dist_cjs16 = __commonJS({
     var _GT = "GetTerminology";
     var _GTR = "GetTerminologyRequest";
     var _GTRe = "GetTerminologyResponse";
-    var _I = "Id";
+    var _I2 = "Id";
     var _IDC = "InputDataConfig";
     var _IDCn = "InputDocumentsCount";
     var _IDS = "ImportedDataSize";
@@ -79927,7 +76704,7 @@ var require_dist_cjs16 = __commonJS({
     var _RA2 = "ResourceArn";
     var _RNFE2 = "ResourceNotFoundException";
     var _RT3 = "RepositoryType";
-    var _S = "Status";
+    var _S2 = "Status";
     var _SAT = "SubmittedAfterTime";
     var _SB = "SizeBytes";
     var _SBT = "SubmittedBeforeTime";
@@ -79941,7 +76718,7 @@ var require_dist_cjs16 = __commonJS({
     var _STTJRto = "StopTextTranslationJobRequest";
     var _STTJRtop = "StopTextTranslationJobResponse";
     var _STTJt = "StopTextTranslationJob";
-    var _STu = "SubmittedTime";
+    var _STu2 = "SubmittedTime";
     var _SU = "S3Uri";
     var _SUE = "ServiceUnavailableException";
     var _Se = "Settings";
@@ -80169,7 +76946,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _CPDRr,
       0,
-      [_N, _S],
+      [_N, _S2],
       [0, 0]
     ];
     var DeleteParallelDataRequest$ = [
@@ -80186,7 +76963,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _DPDRe,
       0,
-      [_N, _S],
+      [_N, _S2],
       [0, 0]
     ];
     var DeleteTerminologyRequest$ = [
@@ -80229,7 +77006,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _EK,
       0,
-      [_Ty, _I],
+      [_Ty, _I2],
       [0, 0],
       2
     ];
@@ -80422,7 +77199,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _PDP,
       0,
-      [_N, _A2, _D, _S, _SLC, _TLCa, _PDC, _M, _IDS, _IRC, _FRC, _SRC, _EK, _CA2, _LUA, _LUAS, _LUAA],
+      [_N, _A2, _D, _S2, _SLC, _TLCa, _PDC, _M, _IDS, _IRC, _FRC, _SRC, _EK, _CA2, _LUA, _LUAS, _LUAA],
       [0, 0, 0, 0, 0, 64 | 0, () => ParallelDataConfig$, 0, 1, 1, 1, 1, () => EncryptionKey$, 4, 4, 0, 4]
     ];
     var StartTextTranslationJobRequest$ = [
@@ -80532,7 +77309,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _TTJP,
       0,
-      [_JI, _JN, _JS, _JD, _SLC, _TLCa, _TN, _PDN, _M, _STu, _ET, _IDC, _ODC, _DARA, _Se],
+      [_JI, _JN, _JS, _JD, _SLC, _TLCa, _TN, _PDN, _M, _STu2, _ET, _IDC, _ODC, _DARA, _Se],
       [0, 0, 0, () => JobDetails$, 0, 64 | 0, 64 | 0, 64 | 0, 0, 4, 4, () => InputDataConfig$, () => OutputDataConfig$, 0, () => TranslationSettings$]
     ];
     var TranslatedDocument$ = [
@@ -80619,7 +77396,7 @@ var require_dist_cjs16 = __commonJS({
       n05,
       _UPDRp,
       0,
-      [_N, _S, _LUAS, _LUAA],
+      [_N, _S2, _LUAS, _LUAA],
       [0, 0, 0, 4]
     ];
     var __Unit = "unit";
@@ -81903,7 +78680,7 @@ var DeeplProvider = class extends ProviderBase {
   translator;
   constructor(apiKey) {
     super();
-    this.translator = new import_deepl_node.Translator(apiKey);
+    this.translator = new import_deepl_node.DeepLClient(apiKey);
   }
   async translate(text, lang) {
     const l3 = lang.split("-");

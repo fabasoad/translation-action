@@ -3,15 +3,15 @@ import {
   type SourceLanguageCode,
   type TargetLanguageCode,
   type TextResult,
-  Translator,
+  DeepLClient,
 } from 'deepl-node';
 
 export default class DeeplProvider extends ProviderBase {
-  private readonly translator: Translator;
+  private readonly translator: DeepLClient;
 
   constructor(apiKey: string) {
     super();
-    this.translator = new Translator(apiKey);
+    this.translator = new DeepLClient(apiKey);
   }
 
   async translate(text: string, lang: string): Promise<string[]> {
