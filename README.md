@@ -38,9 +38,11 @@ more details for each provider below.
 |--------------------------|----------|--------------------------------------------------------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | source                   | Yes      | Can be text or path to the file for translation                                                  |         | _&lt;Path&gt;_,_&lt;String&gt;_                                                                                                                                                         |
 | provider                 | Yes      | Provider identifier                                                                              |         | [deepl](#deepl), [google](#google), [libretranslate](#libretranslate), [linguatools](#linguatools), [microsoft](#microsoft), [mymemory](#mymemory), [funtranslations](#funtranslations) |
-| api_key                  | No       | API key that should be used for chosen [provider](#providers)                                    | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
-| api_additional_parameter | No       | Additional parameter for the API, e.g. the region for Microsoft: `canadacentral`                 | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
+| api-key                  | No       | API key that should be used for chosen [provider](#providers)                                    | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
+| api-additional-parameter | No       | Additional parameter for the API, e.g. the region for Microsoft: `canadacentral`                 | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
 | lang                     | Yes      | The translation direction. Should be one of the option proposed by chosen [provider](#providers) |         | _&lt;String&gt;_                                                                                                                                                                        |
+| api_key                  | No       | Deprecated alias of `api-key`. Use `api-key` instead                                             | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
+| api_additional_parameter | No       | Deprecated alias of `api-additional-parameter`. Use `api-additional-parameter` instead           | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
 
 ## Outputs
 
@@ -57,14 +59,14 @@ more details for each provider below.
 * How to get API key: Please follow the steps described in [this](https://docs.aws.amazon.com/keyspaces/latest/devguide/create.keypair.html)
   article.
 * How to use:
-  * You will need to define Access Key ID and Secret Access Key in `api_key` parameter
+  * You will need to define Access Key ID and Secret Access Key in `api-key` parameter
     separated by `|` (pipe) character.
-  * You will also need to provide the region of the key using the `api_additional_parameter`.
+  * You will also need to provide the region of the key using the `api-additional-parameter`.
 
 ```YAML
 with:
-  api_key: "${{ secrets.ACCESS_KEY_ID }}|${{ secrets.SECRET_ACCESS_KEY }}"
-  api_additional_parameter: "ap-northeast-1" # AWS region
+  api-key: "${{ secrets.ACCESS_KEY_ID }}|${{ secrets.SECRET_ACCESS_KEY }}"
+  api-additional-parameter: "ap-northeast-1" # AWS region
 ```
 
 ### DeepL
@@ -95,7 +97,7 @@ jobs:
           provider: deepl
           lang: en-uk
           source: Love
-          api_key: ${{ secrets.DEEPL_API_KEY }}
+          api-key: ${{ secrets.DEEPL_API_KEY }}
       - name: Print the result
         run: echo "Translation is '${{ steps.deepl-step.outputs.text }}'"
         shell: sh
@@ -173,7 +175,7 @@ jobs:
           provider: libretranslate
           lang: en-uk
           source: Victory
-          api_key: ${{ secrets.LIBRETRANSLATE_API_KEY }}
+          api-key: ${{ secrets.LIBRETRANSLATE_API_KEY }}
       - name: Print the result
         run: echo "Translation is '${{ steps.libretranslate-step.outputs.text }}'"
         shell: sh
@@ -210,11 +212,11 @@ Please follow the steps described in [this](https://docs.microsoft.com/en-us/azu
 article.
 
 You will also need to provide the region of the key using the
-`api_additional_parameter`, e.g.:
+`api-additional-parameter`, e.g.:
 
 ```YAML
 with:
-  api_additional_parameter: "canadacentral"
+  api-additional-parameter: "canadacentral"
 ```
 
 ### MyMemory
@@ -248,7 +250,7 @@ Example:
     provider: "funtranslations"
     lang: "klingon"
     source: "Who are you"
-    api_key: "${{ secrets.FUNTRANSLATIONS_API_KEY }}"
+    api-key: "${{ secrets.FUNTRANSLATIONS_API_KEY }}"
 ```
 
 ## Contributions

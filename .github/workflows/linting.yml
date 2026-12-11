@@ -19,4 +19,4 @@ jobs:
     name: Pre-commit
     uses: fabasoad/reusable-workflows/.github/workflows/wf-pre-commit.yml@main
     with:
-      skip-hooks: "audit, build, lint, test"
+      skip-hooks: "audit, bearer-sast, build, lint, test"

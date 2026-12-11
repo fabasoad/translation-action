@@ -19,7 +19,7 @@ defaults:
 
 jobs:
   test-providers:
-    name: ${{ matrix.provider }} (${{ matrix.api_key == '' && 'Free' || 'Paid' }})
+    name: ${{ matrix.provider }} (${{ matrix.api-key == '' && 'Free' || 'Paid' }})
     timeout-minutes: 5
     runs-on: ubuntu-latest
     permissions:
@@ -32,7 +32,7 @@ jobs:
             lang: "en-uk"
             source: "Love"
             expected: "Любов"
-            api_key: "DEEPL_API_KEY" # pragma: allowlist secret
+            api-key: "DEEPL_API_KEY" # pragma: allowlist secret
           - provider: "google"
             lang: "en|zh-CN"
             source: "Love"
@@ -49,7 +49,7 @@ jobs:
             lang: "en|pt"
             source: "Love"
             expected: "Amor"
-            api_key: "MYMEMORY_API_KEY" # pragma: allowlist secret
+            api-key: "MYMEMORY_API_KEY" # pragma: allowlist secret
     steps:
       - name: Checkout ${{ github.repository }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
           provider: ${{ matrix.provider }}
           lang: ${{ matrix.lang }}
           source: ${{ matrix.source }}
-          api_key: "${{ case(matrix.api_key == '', '', secrets[matrix.api_key]) }}"
+          api-key: "${{ case(matrix.api-key == '', '', secrets[matrix.api-key]) }}"
       - name: Validate ${{ matrix.provider }} translation result
         run: |
           echo "'${{ matrix.source }}' has been translated to '${{ steps.result.outputs.text }}'"

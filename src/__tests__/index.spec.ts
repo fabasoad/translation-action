@@ -111,4 +111,59 @@ describe('run', () => {
 
     expect(mockSetFailed).toHaveBeenCalledWith('Unsupported provider');
   })
+
+  it.each([
+    [
+      'falls back to deprecated snake_case inputs',
+      {
+        'api-key': '',
+        'api-additional-parameter': '',
+        'api_key': 'snake-key', // pragma: allowlist secret
+        'api_additional_parameter': 'snake-param',
+      },
+      'snake-key', // pragma: allowlist secret
+      'snake-param',
+    ],
+    [
+      'prefers kebab-case inputs over deprecated snake_case ones',
+      {
+        'api-key': 'kebab-key', // pragma: allowlist secret
+        'api-additional-parameter': 'kebab-param',
+        'api_key': 'snake-key', // pragma: allowlist secret
+        'api_additional_parameter': 'snake-param',
+      },
+      'kebab-key', // pragma: allowlist secret
+      'kebab-param',
+    ],
+  ])('%s', async (_name, inputs, expectedApiKey, expectedApiAdditionalParameter) => {
+    const mockTranslate = vi.fn().mockResolvedValue(['translated text']);
+    const mockGetProvider = vi.fn().mockReturnValue({ translate: mockTranslate });
+    const values: Record<string, string> = {
+      source: 'Love',
+      provider: 'deepl',
+      lang: 'en-uk',
+      ...inputs,
+    };
+
+    vi.doMock('@actions/core', () => ({
+      getInput: vi.fn().mockImplementation((name: string) => values[name] ?? ''),
+      setOutput: vi.fn(),
+      setFailed: vi.fn(),
+    }));
+    vi.doMock('../extract', () => ({
+      default: vi.fn().mockReturnValue('source text'),
+    }));
+    vi.doMock('../providers/ProviderFactory', () => ({
+      // biome-ignore lint/suspicious/noExplicitAny: Required for mocking
+      default: vi.fn().mockImplementation(class { getProvider = mockGetProvider; } as any),
+    }));
+    vi.doMock('../providers/ProviderBase', async () => vi.importActual('../providers/ProviderBase'));
+
+    await import('../index');
+    await flushPromises();
+
+    expect(mockGetProvider).toHaveBeenCalledWith(
+      'deepl', expectedApiKey, expectedApiAdditionalParameter,
+    );
+  })
 })
