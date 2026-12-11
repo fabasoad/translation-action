@@ -44,7 +44,7 @@ repos:
     hooks:
       - id: gitleaks
   - repo: https://github.com/fabasoad/pre-commit-snyk
-    rev: v1.0.3
+    rev: v1.1.1
     hooks:
       - id: snyk-test
         args:
@@ -52,11 +52,19 @@ repos:
           - --hook-args=--log-level debug
         stages: ["pre-push"]
   - repo: https://github.com/fabasoad/pre-commit-grype
-    rev: v0.6.4
+    rev: v0.7.1
     hooks:
       - id: grype-dir
         args:
           - --grype-args=--by-cve --fail-on=low --exclude=**/node_modules
+          - --hook-args=--log-level debug
+        stages: ["pre-push"]
+  - repo: https://github.com/fabasoad/pre-commit-bearer
+    rev: v1.2.0
+    hooks:
+      - id: bearer-sast
+        args:
+          - --bearer-args=--log-level info --skip-path **/node_modules
           - --hook-args=--log-level debug
         stages: ["pre-push"]
   - repo: https://github.com/google/osv-scanner
