@@ -12,7 +12,9 @@ inputs:
       translation.
     required: true
   provider:
-    description: "Provider identifier."
+    description: |
+      Provider identifier. One of: aws, deepl, google, funtranslations,
+      libretranslate, linguatools, microsoft, mymemory.
     required: true
   api-key:
     description: "API key that should be used for chosen provider."
@@ -25,7 +27,11 @@ inputs:
     default: ""
   lang:
     description: |
-      The translation direction. Should be one of the option proposed by chosen
+      The translation direction in the format expected by the chosen provider:
+      "<source>-<target>" (e.g. "en-uk") for aws, deepl, libretranslate and
+      linguatools; "<source>|<target>" (e.g. "en|zh-CN") for google and
+      mymemory; a single target language (e.g. "uk" for microsoft, "klingon"
+      for funtranslations). See README for the values supported by each
       provider.
     required: true
   api_key:
