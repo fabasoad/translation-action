@@ -34,13 +34,13 @@ more details for each provider below.
 
 ## Inputs
 
-| Name                     | Required | Description                                                                                      | Default | Possible values                                                                                                                                                                         |
-|--------------------------|----------|--------------------------------------------------------------------------------------------------|---------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| source                   | Yes      | Can be text or path to the file for translation                                                  |         | _&lt;Path&gt;_,_&lt;String&gt;_                                                                                                                                                         |
-| provider                 | Yes      | Provider identifier                                                                              |         | [deepl](#deepl), [google](#google), [libretranslate](#libretranslate), [linguatools](#linguatools), [microsoft](#microsoft), [mymemory](#mymemory), [funtranslations](#funtranslations) |
-| api_key                  | No       | API key that should be used for chosen [provider](#providers)                                    | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
-| api_additional_parameter | No       | Additional parameter for the API, e.g. the region for Microsoft: `canadacentral`                 | `""`    | _&lt;String&gt;_                                                                                                                                                                        |
-| lang                     | Yes      | The translation direction. Should be one of the option proposed by chosen [provider](#providers) |         | _&lt;String&gt;_                                                                                                                                                                        |
+| Name                     | Required | Description                                                                                             | Default | Possible values                                                                                                                                                                                      |
+|--------------------------|----------|---------------------------------------------------------------------------------------------------------|---------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| source                   | Yes      | Can be text or path to the file for translation                                                         |         | _&lt;Path&gt;_,_&lt;String&gt;_                                                                                                                                                                      |
+| provider                 | Yes      | Provider identifier                                                                                     |         | [aws](#aws), [deepl](#deepl), [google](#google), [libretranslate](#libretranslate), [linguatools](#linguatools), [microsoft](#microsoft), [mymemory](#mymemory), [funtranslations](#funtranslations) |
+| api_key                  | No       | API key that should be used for chosen [provider](#providers)                                           | `""`    | _&lt;String&gt;_                                                                                                                                                                                     |
+| api_additional_parameter | No       | Additional parameter for the API, e.g. the region for Microsoft: `canadacentral`                        | `""`    | _&lt;String&gt;_                                                                                                                                                                                     |
+| lang                     | Yes      | The translation direction in the format expected by chosen [provider](#providers) (see Possible values) |         | `en-uk` (aws, deepl, libretranslate, linguatools), `en\|zh-CN` (google, mymemory), `uk` (microsoft), `klingon` (funtranslations)                                                                     |
 
 ## Outputs
 
@@ -54,6 +54,9 @@ more details for each provider below.
 
 * Identifier is `aws`.
 * [Supported translation directions](https://docs.aws.amazon.com/translate/latest/dg/what-is-languages.html)
+  * Be aware that source and target languages should be separated by `-` (hyphen)
+  character while using them in `lang` input. For example, `en-uk` should be used
+  in case you want to translate text from English into Ukrainian.
 * How to get API key: Please follow the steps described in [this](https://docs.aws.amazon.com/keyspaces/latest/devguide/create.keypair.html)
   article.
 * How to use:
@@ -198,6 +201,9 @@ Translation is 'Перемога'
 ### Microsoft
 
 * Identifier is `microsoft`.
+* Be aware that `lang` input should contain only the target language. For
+  example, `uk` should be used in case you want to translate text into
+  Ukrainian.
 * Supported translation directions:
 
 ```text
