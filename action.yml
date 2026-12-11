@@ -14,11 +14,11 @@ inputs:
   provider:
     description: "Provider identifier."
     required: true
-  api_key:
+  api-key:
     description: "API key that should be used for chosen provider."
     required: false
     default: ""
-  api_additional_parameter:
+  api-additional-parameter:
     description: |
       Additional parameter for the API. eg the region for Microsoft: canadacentral.
     required: false
@@ -28,6 +28,22 @@ inputs:
       The translation direction. Should be one of the option proposed by chosen
       provider.
     required: true
+  api_key:
+    description: "Deprecated alias of api-key. Use api-key instead."
+    deprecationMessage: |
+      api_key is deprecated, use api-key instead. It will be removed in the
+      next major version.
+    required: false
+    default: ""
+  api_additional_parameter:
+    description: |
+      Deprecated alias of api-additional-parameter. Use
+      api-additional-parameter instead.
+    deprecationMessage: |
+      api_additional_parameter is deprecated, use api-additional-parameter
+      instead. It will be removed in the next major version.
+    required: false
+    default: ""
 outputs:
   text:
     description: "Translated text."

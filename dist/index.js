@@ -78979,14 +78979,17 @@ var ProviderFactory = class {
 };
 
 // src/index.ts
+function getInputWithDeprecatedAlias(name, deprecatedName) {
+  return getInput(name, { required: false, trimWhitespace: true }) || getInput(deprecatedName, { required: false, trimWhitespace: true });
+}
 async function run() {
   try {
     const source = extract_default(getInput("source"));
     const providerFactory = new ProviderFactory();
     const provider = providerFactory.getProvider(
       getInput("provider", { required: true, trimWhitespace: true }),
-      getInput("api_key", { required: false, trimWhitespace: true }),
-      getInput("api_additional_parameter", { required: false, trimWhitespace: true })
+      getInputWithDeprecatedAlias("api-key", "api_key"),
+      getInputWithDeprecatedAlias("api-additional-parameter", "api_additional_parameter")
     );
     let text;
     try {
