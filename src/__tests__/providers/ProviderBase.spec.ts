@@ -7,7 +7,6 @@ vi.mock('typed-rest-client/RestClient', () => ({
 }));
 
 class TestProvider extends ProviderBase {
-  // biome-ignore lint/complexity/noUselessConstructor: Need to make ctor public
   constructor(baseUrl?: string) {
     super(baseUrl);
   }
